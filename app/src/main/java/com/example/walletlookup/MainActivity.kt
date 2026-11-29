@@ -48,7 +48,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -85,7 +84,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.rememberCoroutineScope
@@ -101,8 +99,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -119,7 +115,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -165,17 +160,8 @@ private const val STATE_SHARED = "shared"
 private const val AUTH_GRACE_MS = 60_000L
 private const val AUTH_GRACE_EVERY_TIME_MS = 15_000L
 
-// Batman palette: pure black (OLED) or white, a bat-signal gold accent, and a quiet slate card for the total.
+/** Behind the bat logo tile, in every theme. The app's colours are in Theme.kt. */
 private val BatBlack = ComposeColor(0xFF000000)
-/** The accent as it appears on black; on white the theme uses a deeper amber so white text stays readable on it. */
-val BatGold = ComposeColor(0xFFFFC83D)
-private val BatGoldInk = ComposeColor(0xFF1C1300)
-/** The Home total card's gradient: muted slate to a hint of plum, low in colour so it doesn't glare. Same in both themes. */
-val HeroStart = ComposeColor(0xFF1E222C)
-val HeroEnd = ComposeColor(0xFF2A2532)
-/** Today's change on the total card: soft green up, soft rose down. */
-private val HeroUp = ComposeColor(0xFF9CCFB4)
-private val HeroDown = ComposeColor(0xFFE0A4AC)
 
 /** Inter: the clean, modern sans-serif style used by wallets like Trust Wallet. */
 private val Inter = FontFamily(
@@ -243,6 +229,8 @@ class MainActivity : FragmentActivity() {
             else savedInstanceState.getString(STATE_SHARED)
         I18n.load(this)
         historyPrefs = getSharedPreferences("history", MODE_PRIVATE)
+        // Old saved histories of addresses that were only looked at once are cleared out, off the main thread.
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { HistoryCache.prune(store.loadAddresses().map { it.address }) } }
         I18n.lang = store.language
         themeMode = store.theme
         lockEnabled = store.lockEnabled
@@ -264,8 +252,7 @@ class MainActivity : FragmentActivity() {
             }
             else -> lockEnabled && canAuthenticate()
         }
-        UpdateState.load(applicationContext)
-        lifecycleScope.launch { runCatching { dailyUpdateCheck(applicationContext) } }
+        UpdateState.load(applicationContext) // the daily check itself runs from onResume
         SelfUpdate.cleanUp(this)
         etherscanKey = store.etherscanKey
         // Alerts can do nothing without the notification permission: if it was taken away, switch them off.
@@ -630,6 +617,8 @@ private fun App(
 
     // Keep the exchange rate for the chosen currency fresh.
     LaunchedEffect(fiat) {
+        // The rate moves slowly: asked for at most every 6 hours (picking another currency fetches its own).
+        if (fiat == Fiat.USDT || System.currentTimeMillis() - store.currencyRateAt < 6 * 3_600_000L) return@LaunchedEffect
         val rate = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { fetchFiatRate(fiat.code) }
         if (rate != null) { fiatRate = rate; store.currencyRate = rate }
     }
@@ -704,6 +693,9 @@ private fun App(
         return merged
     }
 
+    // When every wallet was last refreshed (plain field: nothing on screen depends on it).
+    var lastFullSync = 0L
+
     suspend fun sync(addr: String) {
         val type = detect(addr) ?: return
         syncing = syncing + addr
@@ -724,6 +716,7 @@ private fun App(
         // Asked while one is running (a backup imported, say): run once more after it, so wallets added meanwhile
         // don't wait for the next refresh.
         if (syncJob?.isActive == true) { syncAgain = true; return }
+        lastFullSync = System.currentTimeMillis()
         // Your wallets first, then contacts (their balances are shown but never counted in your total).
         // Three at a time: much faster than one by one, still gentle on the free services.
         syncJob = scope.launch {
@@ -812,9 +805,13 @@ private fun App(
                 stopped = true
             } else if (event == Lifecycle.Event.ON_START && stopped) {
                 stopped = false
-                syncAll()
-                recentForced.set(true)
-                recentRequests.trySend(Unit)
+                // Away for a moment (copying an address from another app, say): what's on screen is seconds old,
+                // so every wallet isn't fetched again. Pull down still refreshes at once.
+                if (System.currentTimeMillis() - lastFullSync >= 45_000L) {
+                    syncAll()
+                    recentForced.set(true)
+                    recentRequests.trySend(Unit)
+                }
             }
         }
         lifecycle.addObserver(observer)
@@ -1970,8 +1967,7 @@ private fun WalletsTab(
      * Dragging while sorted by value or name first makes what's on screen your own order, then moves from there.
      * Both pages' order is kept: dragging a contact must not reshuffle the wallets (or their folders).
      */
-    @Suppress("UNUSED_PARAMETER")
-    fun adoptShownOrder(p: Page) {
+    fun adoptShownOrder() {
         if (sort == WalletSort.CUSTOM) return
         onAdoptOrder(pages.flatMap { pg -> pg.sections.values.flatMap { ordered(it) }.map { it.address } },
             pages.flatMap { it.orderedNames }.distinct())
@@ -2102,7 +2098,7 @@ private fun WalletsTab(
                                 // Named folders move (not while searching or selecting); "Other" always stays last.
                                 val canDragFolder = !selecting && activeQuery.isEmpty() && pg.orderedNames.size > 1 && group in pg.orderedNames
                                 val swapFolder: (String, String) -> Unit = { a, b ->
-                                    adoptShownOrder(pg)
+                                    adoptShownOrder()
                                     onSwapGroups(a.removePrefix("group:"), b.removePrefix("group:"), pg.orderedNames)
                                 }
                                 Row(
@@ -2160,7 +2156,7 @@ private fun WalletsTab(
                                 val c = cache[item.address]
                                 val peers = inOrder.filter { it.pinned == item.pinned }.map { it.address }
                                 fun toggle() { selected = if (item.address in selected) selected - item.address else selected + item.address }
-                                val swapRow: (String, String) -> Unit = { a, b -> adoptShownOrder(pg); onSwap(a, b) }
+                                val swapRow: (String, String) -> Unit = { a, b -> adoptShownOrder(); onSwap(a, b) }
                                 val canDrag = !selecting && activeQuery.isEmpty() && peers.size > 1
                                 WalletRow(
                                     if (drag.key == item.address) Modifier.dragged(drag, item.address) else Modifier.animateItem(),

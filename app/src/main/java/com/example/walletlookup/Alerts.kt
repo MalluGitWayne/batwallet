@@ -104,13 +104,6 @@ object Alerts {
             runCatching { ContextCompat.startForegroundService(context, Intent(context, WatchService::class.java)) }
         } else {
             context.stopService(Intent(context, WatchService::class.java))
-            // Once after updating from 16.8 or older: replace the old queued run, which waited on Android's
-            // "charging" condition and could stay stuck.
-            val prefs = context.getSharedPreferences("alerts", Context.MODE_PRIVATE)
-            if (!prefs.getBoolean("charging2", false)) {
-                WorkManager.getInstance(context).cancelUniqueWork(CHARGING)
-                prefs.edit().putBoolean("charging2", true).apply()
-            }
             if (pluggedIn(context)) scheduleCharging(context, ExistingWorkPolicy.KEEP)
         }
     }
@@ -129,6 +122,13 @@ object Alerts {
         context.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             ?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0
     }.getOrDefault(false)
+
+    /** A wallet to check and a way to check it: otherwise instant mode needn't keep the phone awake. */
+    fun somethingToWatch(context: Context): Boolean = runCatching {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val online = cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        online && Store(context).loadAddresses().any { !it.contact && !it.archived && knownPlatform(it.address) == null }
+    }.getOrDefault(true)
 
     /** When a background check (15-minute job, charging loop or instant mode) last ran; 0 if never. */
     fun lastCheck(context: Context): Long =
@@ -450,12 +450,17 @@ object Alerts {
         checkRuns++
         // Known exchange wallets (Binance's own, say) move other people's money every few seconds: nothing to alert.
         val wallets = store.loadAddresses().filter { !it.contact && !it.archived && knownPlatform(it.address) == null }
+        // Check times live in the small "alerts" file (written once per round), not in the big wallets file.
+        val checkedPrefs = context.getSharedPreferences("alerts", Context.MODE_PRIVATE)
+        val checkedNow = mutableListOf<String>()
         for (w in wallets) {
             val used = if (full) null else store.loadCache(w.address)?.results
                 ?.filter { it.active && it.error == null }?.map { it.network }?.toSet()?.ifEmpty { null }
             val old = store.loadSnapshot(w.address)
-            // When those balances were taken: a change is everything since then (see pickTransfers).
-            val since = store.snapshotTime(w.address)
+            // When those balances were last looked at: a change is everything since then (see pickTransfers). That is
+            // the last check that found them unchanged, or the last change; a quiet wallet's last change can be days
+            // back, and transfers from then are not new.
+            val since = maxOf(store.snapshotTime(w.address), checkedPrefs.getLong("checked:" + w.address, 0L))
             val fresh = try {
                 // The starting balances cover every network: one missing there would later be taken in silently as
                 // "seen for the first time", and a payment on it never alerted.
@@ -482,6 +487,8 @@ object Alerts {
             if (changes.isEmpty()) {
                 // Nothing moved; a network seen for the first time joins the starting balances.
                 if (next != old && stillSaved(store, w.address)) store.saveSnapshot(w.address, next)
+                // Every network it uses answered and matched: nothing moved up to now.
+                if (fresh.keys.containsAll(old.keys)) checkedNow += w.address
                 continue
             }
             // The new balances are saved only after this change is logged (at the end): if the check is stopped
@@ -566,10 +573,19 @@ object Alerts {
                 // Respect the "only alert above" setting. Coins count by their value in USDT (3 ETH passes a 10 USDT
                 // minimum, a gas-sized move doesn't); a coin with no known price is skipped when a minimum is set.
                 val min = BigDecimal(store.alertMin)
+                fun usdt(amount: BigDecimal, sym: String) = if (sym in ALERT_STABLES) amount.abs() else transferUsd(amount.abs(), sym)
+                fun passesMin(amount: BigDecimal, sym: String) = min.signum() == 0 || usdt(amount, sym)?.let { it >= min } == true
+                // The payments behind a change: the transfers it was split into (after a gap), else the change itself.
+                // The minimum and "big payment" look at each of these, not at their difference (+500 and −450 is a
+                // 500 payment, not a 50 one).
+                fun paymentsOf(key: String, diff: BigDecimal): List<Pair<BigDecimal, Transfer?>> =
+                    parts[key]?.filter { !exchange || it.incoming }?.takeIf { it.isNotEmpty() }
+                        ?.map { t -> (if (t.incoming) t.amount else t.amount.negate()) to t }
+                        ?: listOf(diff to (matches[key] ?: coins[key]))
                 val worth = changes.filter { (key, diff) ->
                     val sym = key.substringBefore("|")
                     key !in fees && (!exchange || diff.signum() > 0) && !isCoinDust(diff, sym) &&
-                        (min.signum() == 0 || (if (sym in ALERT_STABLES) diff.abs() else transferUsd(diff.abs(), sym))?.let { it >= min } == true)
+                        paymentsOf(key, diff).any { passesMin(it.first, sym) }
                 }
 
                 // A tiny coin change next to a real payment (a fee, or dust) is left out.
@@ -592,16 +608,15 @@ object Alerts {
                     fun line(amount: BigDecimal, at: Long, other: Transfer?) =
                         ((if (amount.signum() > 0) "+" else "−") + transferValue(amount.abs(), sym)) to
                             ((if (coin) "${fmt(amount.abs())} $sym" else sym) + " " + tr("on") + " $net · " + clock.format(java.time.Instant.ofEpochMilli(at)) + via(other, net, amount.signum() > 0))
-                    // Several payments found behind one change (after a gap): each one, not their difference.
-                    parts[key]?.filter { !exchange || it.incoming }?.takeIf { it.isNotEmpty() }
-                        ?.map { t -> line(if (t.incoming) t.amount else t.amount.negate(), t.time.takeIf { it > 0 } ?: now, t) }
-                        ?: listOf(line(diff, matches[key]?.time?.takeIf { it > 0 } ?: now, matches[key] ?: coins[key]))
+                    // Several payments found behind one change (after a gap): each one above the minimum.
+                    paymentsOf(key, diff).filter { passesMin(it.first, sym) }
+                        .map { (amount, t) -> line(amount, t?.time?.takeIf { it > 0 } ?: now, t) }
                 }
                 // Payments at or above the "big payment" amount use a louder channel and say so.
                 val bigMin = store.bigPayment
                 val big = bigMin > 0 && worth.any { (k, d) ->
                     val sym = k.substringBefore("|")
-                    (if (sym in ALERT_STABLES) d.abs() else transferUsd(d.abs(), sym))?.let { it >= BigDecimal(bigMin) } == true
+                    paymentsOf(k, d).any { p -> usdt(p.first, sym)?.let { it >= BigDecimal(bigMin) } == true }
                 }
 
                 // Log the payment, then remember the new balances, then notify, without being cut off in between
@@ -647,6 +662,15 @@ object Alerts {
                     store.saveSnapshot(w.address, next)
                 }
             }
+        }
+        // One small write per round: when each unchanged wallet was looked at (the round's start, so nothing that
+        // arrived during it is skipped), and no entries kept for wallets that are gone.
+        if (checkedNow.isNotEmpty()) {
+            val edit = checkedPrefs.edit()
+            checkedNow.forEach { edit.putLong("checked:$it", runAt) }
+            val live = wallets.mapTo(HashSet()) { "checked:" + it.address }
+            checkedPrefs.all.keys.filter { it.startsWith("checked:") && it !in live }.forEach { edit.remove(it) }
+            edit.apply()
         }
         // Missing details (sender, transaction ID) are searched for only now, after every wallet was checked and
         // notified: a slow public node can't hold up any alert. One budget for all of them, so the next check isn't
@@ -718,7 +742,6 @@ internal fun withoutOldFees(saved: List<Seen>, usd: (BigDecimal, String) -> BigD
  */
 internal fun fillGapMs(newestAgeMs: Long): Long = if (newestAgeMs < 30 * 60_000L) 2 * 60_000L else 3_600_000L
 
-/** Standard mode (and safety net for instant mode): runs about every 15 minutes. */
 /**
  * Battery saver while charging: checks every 30 seconds for up to 4 minutes (Android may stop a job after 5),
  * then queues the next run, which Android starts again as long as the phone is still plugged in.
@@ -744,6 +767,7 @@ class ChargingWorker(context: Context, params: WorkerParameters) : CoroutineWork
     }
 }
 
+/** Standard mode (and safety net for instant mode): runs about every 15 minutes. */
 class BalanceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         // Notification permission taken away: alerts are switched off instead of checking for nothing.
@@ -758,15 +782,17 @@ class BalanceWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         if (store.alertsEnabled && store.instantAlerts && !WatchService.running) {
             runCatching { ContextCompat.startForegroundService(applicationContext, Intent(applicationContext, WatchService::class.java)) }
         }
-        Alerts.checkInBackground(applicationContext)
+        // The instant service is checking every 30 seconds: a second check on top of it would only repeat its work.
+        if (!(store.instantAlerts && WatchService.running)) Alerts.checkInBackground(applicationContext)
         return Result.success()
     }
 }
 
-/** Instant mode: stays running with a small notification; checks every 30 seconds when charging, 5 minutes otherwise. */
+/** Instant mode: stays running with a small notification and checks every 30 seconds. */
 class WatchService : Service() {
     companion object {
-        private const val WAKE_MS = 5 * 60_000L
+        /** One round and the pause to the next: the lock is renewed each round, and runs out by itself if they stop. */
+        private const val WAKE_MS = 2 * 60_000L
         /** True while the service's 30-second loop runs, so the app doesn't run a second loop on top of it. */
         @Volatile var running = false
     }
@@ -824,9 +850,15 @@ class WatchService : Service() {
             loop = scope.launch {
                 while (isActive) {
                     // Instant: every 30 seconds. The wake lock is renewed each round (time-limited, so Android can
-                    // always reclaim it) and keeps the checks on time while the screen is off.
-                    wakeLock?.acquire(WAKE_MS)
-                    runCatching { Alerts.checkInBackground(applicationContext) }
+                    // always reclaim it) and keeps the checks on time while the screen is off. With nothing to
+                    // check (no wallets to watch, or no internet) the phone is left to sleep instead: the loop then
+                    // simply runs slower until there is something again.
+                    if (Alerts.somethingToWatch(applicationContext)) {
+                        wakeLock?.acquire(WAKE_MS)
+                        runCatching { Alerts.checkInBackground(applicationContext) }
+                    } else {
+                        wakeLock?.takeIf { it.isHeld }?.release()
+                    }
                     delay(Alerts.INSTANT_INTERVAL_MS)
                 }
             }

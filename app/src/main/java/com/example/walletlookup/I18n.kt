@@ -68,7 +68,7 @@ val TIPS: Map<String, List<String>> = mapOf(
         "Tap a folder name to fold it. Pull down to refresh balances.",
     ),
     "settings" to listOf(
-        "Choose language, currency and black or white theme here.",
+        "Choose the theme, language and currency here.",
         "Turn on payment alerts and the daily summary.",
         "Lock the app with your fingerprint.",
         "Export a backup before changing phones. It keeps your wallets, folders and API key.",

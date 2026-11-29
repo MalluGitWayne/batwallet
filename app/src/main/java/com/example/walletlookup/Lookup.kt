@@ -963,10 +963,14 @@ private suspend fun prices(): Map<String, Double> {
 }
 
 /** The latest known coin prices (USD): this session's, else the ones saved last time. */
-private fun knownPrices(): Map<String, Double> = priceCache?.second ?: runCatching {
-    val j = JSONObject(historyPrefs?.getString("last_prices", null) ?: return emptyMap())
+private fun knownPrices(): Map<String, Double> = priceCache?.second ?: savedPrices ?: runCatching {
+    // Without the file (not set up yet) nothing is remembered, so it's read once it is there.
+    val j = JSONObject((historyPrefs ?: return emptyMap()).getString("last_prices", null) ?: "{}")
     j.keys().asSequence().associateWith { j.getDouble(it) }.filterValues { it.isFinite() }
-}.getOrDefault(emptyMap())
+}.getOrDefault(emptyMap()).also { savedPrices = it }
+
+/** The prices saved last time, read once: this is asked for every row on screen until fresh prices arrive. */
+@Volatile private var savedPrices: Map<String, Double>? = null
 
 /**
  * How long a payment without details may still be matched: coins (BNB, ETH, SOL…) only in the first minutes, so an
@@ -1232,14 +1236,17 @@ internal fun amount(units: BigInteger, decimals: Int): BigDecimal = BigDecimal(u
 fun fmt(v: BigDecimal): String {
     val decimals = if (v.abs() >= BigDecimal.ONE) 4 else 6
     val scaled = v.setScale(minOf(v.scale().coerceAtLeast(0), decimals), RoundingMode.DOWN).stripTrailingZeros()
-    val nu = NumberFormat.getNumberInstance(Locale.US).apply { maximumFractionDigits = decimals }
-    return nu.format(scaled)
+    return (if (decimals == 4) coin4 else coin6).get()!!.format(scaled)
 }
 
+// Number formats are made once per thread (they aren't thread-safe) instead of for every amount on screen.
+private val coin4 = ThreadLocal.withInitial { NumberFormat.getNumberInstance(Locale.US).apply { maximumFractionDigits = 4 } }
+private val coin6 = ThreadLocal.withInitial { NumberFormat.getNumberInstance(Locale.US).apply { maximumFractionDigits = 6 } }
+private val stable2 = ThreadLocal.withInitial { NumberFormat.getNumberInstance(Locale.US).apply { minimumFractionDigits = 2; maximumFractionDigits = 2 } }
+private val fiatFormats = ThreadLocal.withInitial { HashMap<Fiat, NumberFormat>() }
+
 /** Stablecoin amounts: always exactly 2 decimals, e.g. 15.71. */
-fun fmt2(v: BigDecimal): String =
-    NumberFormat.getNumberInstance(Locale.US).apply { minimumFractionDigits = 2; maximumFractionDigits = 2 }
-        .format(v.setScale(2, RoundingMode.HALF_UP))
+fun fmt2(v: BigDecimal): String = stable2.get()!!.format(v.setScale(2, RoundingMode.HALF_UP))
 
 /** Stablecoins (worth $1) plus the native coin at its price; null when the price is unknown. */
 private fun worth(stable: BigDecimal, native: BigDecimal, price: Double?): BigDecimal? = when {
@@ -1277,7 +1284,7 @@ private fun fiatFormat(usd: BigDecimal): String {
     val f = fiat
     // USDT isn't an official currency code: shown as "1,234.56 USDT".
     if (f == Fiat.USDT) return fmt2(usd) + " USDT"
-    val nf = NumberFormat.getCurrencyInstance(f.locale).apply { currency = java.util.Currency.getInstance(f.code) }
+    val nf = fiatFormats.get()!!.getOrPut(f) { NumberFormat.getCurrencyInstance(f.locale).apply { currency = java.util.Currency.getInstance(f.code) } }
     return nf.format(usd.multiply(BigDecimal.valueOf(fiatRate)))
 }
 

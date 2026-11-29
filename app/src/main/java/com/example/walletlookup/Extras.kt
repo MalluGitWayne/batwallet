@@ -1,6 +1,5 @@
 package com.example.walletlookup
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -429,22 +428,35 @@ private const val PLORER_MAX = 50
  */
 private object PlorerGate {
     private const val GAP_MS = 600L
-    private var last = 0L
+    private var nextSlot = 0L
+
+    /** [http]'s error for status 429 reads "Rate limited…" (no number); the API can also say it in a 200 answer. */
+    private fun limited(e: IOException) = e.message.orEmpty().let { it.contains("429") || it.contains("limit", true) }
 
     fun get(url: String): String {
         for (attempt in 0..2) {
-            synchronized(this) {
-                val wait = last + GAP_MS - System.currentTimeMillis()
-                if (wait > 0) Thread.sleep(wait)
-                last = System.currentTimeMillis()
+            // Each request books the next free slot; the wait happens outside the lock, so others only queue for
+            // their own slot.
+            val wait = synchronized(this) {
+                val now = System.currentTimeMillis()
+                val slot = maxOf(now, nextSlot)
+                nextSlot = slot + GAP_MS
+                slot - now
             }
+            if (wait > 0) Thread.sleep(wait)
+            // A retry only when the work this belongs to still has the time for its pause.
+            val pause = 1_500L * (attempt + 1)
+            val retry = attempt < 2 && requestTimeLeft() > pause + 2_000
             val text = try { http(url) } catch (e: IOException) {
-                if (attempt < 2 && (e.message.orEmpty().contains("429") || e.message.orEmpty().contains("limit", true))) {
-                    Thread.sleep(1_500L * (attempt + 1)); continue
-                }
-                throw e
+                if (!limited(e)) throw e
+                if (retry) { Thread.sleep(pause); continue }
+                // Always with "429" in it: that is what callers look for to back off.
+                throw IOException("HTTP 429 Rate limited")
             }
-            if (attempt < 2 && text.contains("\"code\":429")) { Thread.sleep(1_500L * (attempt + 1)); continue }
+            if (text.contains("\"code\":429")) {
+                if (retry) { Thread.sleep(pause); continue }
+                throw IOException("HTTP 429 Rate limited")
+            }
             return text
         }
         throw IOException("HTTP 429 Rate limited")
@@ -497,8 +509,10 @@ private fun bscStableTransfersUncached(a: String, limit: Int): Part {
         Transfer(incoming, amount(v, token.decimals), if (incoming) from else to, o.optLong("timestamp") * 1000,
             "https://bscscan.com/tx/$hash", hash, from, to, token.symbol.substringBefore(" ("))
     }
-    // The list counts every token (spam too), so it's "full" when Binplorer gave as many as asked for.
-    return Part(items, ops.length() >= limit, if (ops.length() >= limit) oldest else 0L)
+    // The list counts every token (spam too), so it's "full" when Binplorer gave as many as asked for. It can't give
+    // more than 100 or page further back: [grows] lets Load more bring in the log scan for what's older (historyRaw).
+    val full = ops.length() >= limit
+    return Part(items, full, if (full) oldest else 0L, grows = full)
 }
 
 /** The same, with how far back the list is complete and whether Load more can get more (see [Part]). */

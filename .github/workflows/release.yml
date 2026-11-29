@@ -1,7 +1,8 @@
 # Builds the signed release APK and publishes it as a GitHub release, which is what the app's in-app updater looks for.
 #
-# Runs when a version tag is pushed (git tag v19.9 && git push origin v19.9), or by hand from the Actions tab
-# (then the tag is taken from versionName in app/build.gradle.kts and created at the chosen commit).
+# Runs only by hand from the Actions tab (the tag is taken from versionName in app/build.gradle.kts and created at
+# the chosen commit). Releases are normally built and published from the PC with `gh release create`; this workflow
+# no longer starts on a pushed tag, where it could only fail (the release already exists by then).
 #
 # Needs four repository secrets (Settings → Secrets and variables → Actions):
 #   BATWALLET_KEYSTORE_BASE64  the release keystore (.jks) as base64, one line
@@ -13,8 +14,6 @@
 name: Release
 
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:

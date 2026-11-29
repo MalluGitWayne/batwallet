@@ -342,7 +342,8 @@ fun pickTransfers(candidates: List<Transfer>, change: java.math.BigDecimal, time
     // gap (the phone stopped the app, or was off) that's several payments, which are then all found, each with its
     // own details, instead of one "payment" of the difference that no transaction matches.
     if (since > 0) {
-        val between = candidates.filter { it.time > since - 60_000L && it.time <= time + 5 * 60_000L }
+        // 20 seconds of slack for clocks and nodes that run a little apart.
+        val between = candidates.filter { it.time > since - 20_000L && it.time <= time + 5 * 60_000L }
         val net = between.fold(java.math.BigDecimal.ZERO) { s, t -> s + if (t.incoming) t.amount else t.amount.negate() }
         // Stablecoins: up to 5 cents apart, the hidden dust transfers ("address poisoning" spam under a cent, which
         // BSC wallets get all the time) are in the balance but not in the list. Coins must add up exactly.
@@ -443,10 +444,25 @@ private suspend fun historyRaw(raw: String, networks0: Set<String>?): List<Histo
                     safeHistory(c.name) {
                         // Stablecoin transfers plus the network's own coin (ETH, BNB, …), newest first.
                         // BSC: USDT and USDC from Binplorer (seconds); the event-log scan only when it can't answer.
-                        val stable = (if (c.name == "BSC") runCatching { bscStableTransfers(a) }.getOrNull() else null)
-                            ?: evmHistory(c, a)
+                        val quick = if (c.name == "BSC") runCatching { bscStableTransfers(a) }.getOrNull() else null
+                        val stable: List<Part> = when {
+                            quick == null -> listOf(evmHistory(c, a))
+                            // Binplorer only has the wallet's latest 100 token transfers (spam counted). Asked for
+                            // more (Load more, which starts at 75): the log scan reaches further back, minus what's
+                            // already listed. Not for the alerts' own look back (up to 50): that scan is far too
+                            // slow for a check, and made it give up on finding the payments at all.
+                            quick.bounded && historyLimit > 50 -> {
+                                val older = runCatching { evmHistory(c, a) }.getOrNull()
+                                val have = quick.items.mapNotNull { it.hash?.lowercase() }.toSet()
+                                listOfNotNull(
+                                    Part(quick.items),
+                                    older?.let { o -> Part(o.items.filter { it.hash?.lowercase() !in have }, o.bounded, o.reach, o.grows, o.note, o.supported) },
+                                )
+                            }
+                            else -> listOf(quick)
+                        }
                         val coin = runCatching { evmNativePage(c.name, c.chainId, c.blockscout, c.routescan, c.txBase, a) }.getOrNull()
-                        historyOf(c.name, listOfNotNull(stable, coin))
+                        historyOf(c.name, stable + listOfNotNull(coin))
                     }
                 }
             }.awaitAll() + noSource
@@ -1292,6 +1308,38 @@ object HistoryCache {
             arr.put(JSONObject().put("network", h.network).put("note", h.note ?: "").put("supported", h.supported)
                 .put("more", h.canLoadMore).put("items", items))
         }
-        historyPrefs?.edit()?.putString(key(address), arr.toString())?.apply()
+        // The addresses looked at most recently, newest first: what [prune] keeps besides your saved wallets.
+        val recent = (listOf(address.lowercase()) + recentAddresses().filter { it != address.lowercase() }).take(KEEP_RECENT)
+        historyPrefs?.edit()?.putString(key(address), arr.toString())?.putString(RECENT, JSONArray(recent).toString())?.apply()
+    }
+
+    private const val RECENT = "hist_recent"
+    private const val KEEP_RECENT = 30
+
+    private fun recentAddresses(): List<String> = runCatching {
+        val arr = JSONArray(historyPrefs?.getString(RECENT, null) ?: return emptyList())
+        (0 until arr.length()).map { arr.getString(it) }
+    }.getOrDefault(emptyList())
+
+    /**
+     * Drops the saved histories and node logs of addresses that are neither saved ([saved]) nor among the last
+     * [KEEP_RECENT] looked at. Every address ever checked used to stay in this file for good, and the whole file is
+     * read at start and rewritten on each save. They are only caches: a dropped one is fetched again when opened.
+     */
+    fun prune(saved: Collection<String>) {
+        val prefs = historyPrefs ?: return
+        val keep = (saved.flatMap { listOf(it.lowercase(), rawAddress(it).lowercase()) } +
+            recentAddresses().flatMap { listOf(it, rawAddress(it)) }).toSet()
+        val drop = prefs.all.keys.filter { k ->
+            when {
+                k.startsWith("histcache:") -> k.removePrefix("histcache:") !in keep
+                k.startsWith("loghist:") -> k.substringAfterLast(':') !in keep
+                else -> false
+            }
+        }
+        if (drop.isEmpty()) return
+        val edit = prefs.edit()
+        drop.forEach { edit.remove(it) }
+        edit.apply()
     }
 }

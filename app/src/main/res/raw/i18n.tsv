@@ -127,10 +127,6 @@ Tether hasn't blacklisted this address.	Tether не заблокировал э�
 Tether has blacklisted this address. USDT sent here can't be moved again.	Tether заблокировал этот адрес. Отправленные сюда USDT нельзя будет вывести.	Tether ने इस पते को ब्लैकलिस्ट किया है। यहां भेजे गए USDT फिर नहीं निकाले जा सकते।
 This is a smart contract	Это смарт-контракт	यह एक स्मार्ट कॉन्ट्रैक्ट है
 Not a personal wallet. Only send to it if you know exactly what this contract does.	Это не личный кошелёк. Отправляйте только если точно знаете, что делает этот контракт.	यह निजी वॉलेट नहीं है। तभी भेजें जब आप ठीक से जानते हों कि यह कॉन्ट्रैक्ट क्या करता है।
-Appearance	Оформление	दिखावट
-Follow phone (black or white)	Как в телефоне (чёрная или белая)	फ़ोन के अनुसार (काला या सफ़ेद)
-Black (OLED)	Чёрная (OLED)	काला (OLED)
-White	Белая	सफ़ेद
 Language	Язык	भाषा
 Currency	Валюта	मुद्रा
 US dollar ($)	Доллар США ($)	अमेरिकी डॉलर ($)
@@ -173,7 +169,7 @@ Tap Paste & check to look up any wallet address, or Scan to read a QR code.	На
 Tap your total to hide or show balances.	Нажмите на итоговую сумму, чтобы скрыть или показать балансы.	बैलेंस छिपाने या दिखाने के लिए अपने कुल पर टैप करें।
 Pull down to refresh all balances.	Потяните вниз, чтобы обновить все балансы.	सभी बैलेंस रीफ़्रेश करने के लिए नीचे खींचें।
 Tap a recent transaction to see who paid, who received, and follow the money.	Нажмите на транзакцию, чтобы увидеть, кто платил, кто получил, и проследить деньги дальше.	किसने भेजा, किसने पाया, यह देखने और पैसे का रास्ता देखने के लिए किसी हाल के लेन-देन पर टैप करें।
-Choose language, currency and black or white theme here.	Здесь выбираются язык, валюта и чёрная или белая тема.	यहां भाषा, मुद्रा और काली या सफ़ेद थीम चुनें।
+Choose the theme, language and currency here.	Здесь выбираются тема, язык и валюта.	यहां थीम, भाषा और मुद्रा चुनें।
 Turn on payment alerts and the daily summary.	Включите уведомления о платежах и ежедневную сводку.	भुगतान अलर्ट और दैनिक सारांश चालू करें।
 Export a backup before changing phones. It keeps your wallets, folders and API key.	Сделайте резервную копию перед сменой телефона. В ней сохраняются кошельки, папки и API-ключ.	फ़ोन बदलने से पहले बैकअप एक्सपोर्ट करें। इसमें आपके वॉलेट, फ़ोल्डर और API कुंजी रहते हैं।
 Total value	Общая стоимость	कुल मूल्य

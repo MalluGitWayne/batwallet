@@ -67,7 +67,8 @@ Made by MalluWayne with Claude.
 - No account, no server, no ads, no tracking
 
 ### Look & feel
-- Black (OLED) or white theme, or follow the phone
+- Four themes: System, Dark, OLED (black) and Light; each tab has its own accent colour
+- Real logos for coins, networks and exchanges
 - English, Русский and हिन्दी
 - Swipe between Home, Wallets and Settings; short tips the first time you open each tab
 
@@ -93,9 +94,9 @@ blockchain services (and price feeds) about the addresses you look up.
    `sdk.dir=C\:\\Users\\YOU\\AppData\\Local\\Android\\Sdk` (Windows) or `sdk.dir=/home/you/Android/Sdk`.
 3. Build: `./gradlew assembleRelease` (Windows: `gradlew.bat assembleRelease`).
    The APK lands in `app/build/outputs/apk/release/`.
-   Release builds use R8 (minify + shrink) and are signed with the **debug** key, so every build can
-   update the previous install on the same PC. A different PC has a different debug key: uninstall
-   first (export a backup in Settings before that), or set up your own release signing.
+   Release builds use R8 (minify + shrink). They are signed with your release key when `BATWALLET_STORE_FILE`
+   (and its password and alias) are set in `~/.gradle/gradle.properties`; without those they fall back to the
+   **debug** key, which can't update an install signed with another key (uninstall first, after exporting a backup).
    Never commit a signing key: `*.jks` / `*.keystore` are in `.gitignore`.
 
 `applicationId` is `com.malluwayne.batwallet`; the Kotlin package / namespace is still `com.example.walletlookup`.
@@ -104,10 +105,11 @@ blockchain services (and price feeds) about the addresses you look up.
 
 | File | What it does |
 |---|---|
-| `MainActivity.kt` | Theme, fingerprint lock, `App()` state, Home / Wallets / Settings tabs (swipeable), dialogs, drag-to-reorder, first-run tips |
+| `Theme.kt` | Themes (System / Dark / OLED / Light), per-tab accent colours, shared card and picker pieces |
+| `MainActivity.kt` | Fingerprint lock, `App()` state, Home / Wallets / Settings tabs (swipeable), dialogs, drag-to-reorder, first-run tips |
 | `Lookup.kt` | Address detection (~30 networks), smart-paste extraction, balance lookups, prices (CoinMarketCap → Binance → Bybit → CoinGecko), currencies (`Fiat`), formatting, explorer links, `http()` |
-| `Insights.kt` | Transaction history per network, safety checks (GoPlus, Tether freeze, contract, activity), cached log-scan history for BSC / Polygon / Arbitrum / Base / Sonic |
-| `Extras.kt` | History for BTC, LTC, BCH, DOGE, XRP, Stellar, Algorand, Tezos, Solana; native-coin transfers; other tokens |
+| `Insights.kt` | Transaction history per network, safety checks (GoPlus, Tether freeze, contract, activity), cached log-scan history for Polygon / Arbitrum / Base / Sonic (and BSC's fallback) |
+| `Extras.kt` | History for BTC, LTC, BCH, DOGE, XRP, Stellar, Algorand, Tezos, Solana; native-coin transfers; BSC stablecoin transfers (Binplorer); other tokens |
 | `InsightsUi.kt` | History screen, transaction detail screen, safety card |
 | `HomeExtras.kt` | Home sections: recent transactions, activity, recently checked, other tokens |
 | `TxLookup.kt` | Find a transaction by its ID (EVM chains, Tron, Aptos, TON, Bitcoin, Litecoin, Solana) |
@@ -116,6 +118,9 @@ blockchain services (and price feeds) about the addresses you look up.
 | `Store.kt` | SharedPreferences store: saved wallets (`SavedAddress`), caches, settings, backup export/import, name labels |
 | `BackupCrypto.kt` | Password-protected backups (PBKDF2 + AES-256-GCM) |
 | `Platforms.kt` | Known exchange hot wallets (Binance, Bybit, OKX, …) and exchange-wallet detection |
+| `ExchangeUi.kt` | Exchange logos and the exchange card on an address |
+| `Updates.kt`, `SelfUpdate.kt`, `UpdateUi.kt` | Daily update check against GitHub Releases, in-app download and install, "What's new" |
+| `SolanaTokens.kt`, `Loading.kt` | Solana token accounts; loading indicators |
 | `Share.kt` | Share text + branded QR card image, CSV export |
 | `Scanner.kt` | QR scanner (camera and imported photo), crisp square QR generation |
 | `Logos.kt` | Coin / network logos, in/out colours |
@@ -132,7 +137,7 @@ Resources: `res/drawable-nodpi/coin_*.png` (CC0 cryptocurrency-icons), `res/draw
 - Adding a UI string: write it in English inside `Text("…")`, then add a line to `res/raw/i18n.tsv`.
 - R8 is on: `proguard-rules.pro` keeps Room/WorkManager classes. Removing those rules makes the app crash on launch.
 - Solana's public RPC rejects batched requests — keep those calls unbatched.
-- Etherscan's free API key no longer covers BSC, Polygon, Arbitrum or Base; those use cached `eth_getLogs` scans of public nodes (`LOG_NODES` in `Insights.kt`).
+- Etherscan's free API key no longer covers BSC, Polygon, Arbitrum or Base. BSC asks Binplorer first (`bscStableTransfers`, free key, latest 100 token transfers); the others, and BSC's fallback, use cached `eth_getLogs` scans of public nodes (`LOG_NODES` in `Insights.kt`).
 - Version is set in `app/build.gradle.kts` (`versionCode` / `versionName`); Settings shows it automatically.
 - Files are UTF-8 (no BOM). Some strings contain ₹, ₼, ↓, ♥ and Cyrillic / Devanagari text.
 
@@ -141,5 +146,6 @@ Resources: `res/drawable-nodpi/coin_*.png` (CC0 cryptocurrency-icons), `res/draw
 - Code: [MIT](LICENSE) © 2026 MalluWayne
 - Font: [Inter](https://github.com/rsms/inter) by The Inter Project Authors, [SIL Open Font License 1.1](licenses/Inter-OFL.txt)
 - Coin icons: [cryptocurrency-icons](https://github.com/spothq/cryptocurrency-icons), CC0 1.0 (public domain)
-- Exchange marks: Binance, OKX and KuCoin from [Simple Icons](https://simpleicons.org) 16.36.0, CC0 1.0; HTX and Bitfinex use their exchange tokens' icons from cryptocurrency-icons. These are trademarks of their owners, shown only to identify the exchange; Batwallet is not affiliated with any exchange.
+- Network logos for NEAR, Celo, Sonic, Arbitrum, Optimism and Base: [Trust Wallet assets](https://github.com/trustwallet/assets), MIT
+- Exchange marks: Binance, OKX and KuCoin from [Simple Icons](https://simpleicons.org) 16.36.0, CC0 1.0; HTX and Bitfinex use their exchange tokens' icons from cryptocurrency-icons; the other exchanges' logos are from CoinGecko's image server (see [licenses/Logos.txt](licenses/Logos.txt)). These are trademarks of their owners, shown only to identify the exchange; Batwallet is not affiliated with any exchange.
 - QR codes: [ZXing](https://github.com/zxing/zxing) / [zxing-android-embedded](https://github.com/journeyapps/zxing-android-embedded), Apache 2.0

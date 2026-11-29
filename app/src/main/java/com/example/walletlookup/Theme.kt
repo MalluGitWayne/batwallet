@@ -80,14 +80,15 @@ fun TabTheme(accent: TabAccent, content: @Composable () -> Unit) {
     // Settings stays grey, but its switches and buttons keep iOS's blue so they still look tappable.
     val action = (if (accent == TabAccent.Settings) TabAccent.Wallets else accent).let { if (p.isLight) it.light else it.dark }
     val scheme = MaterialTheme.colorScheme
-    MaterialTheme(
-        colorScheme = scheme.copy(
+    // The same scheme object until the theme or tab colour changes: a new one each time would redraw the whole tab.
+    val themed = androidx.compose.runtime.remember(scheme, action, p) {
+        scheme.copy(
             primary = action, onPrimary = onAccent(action),
             primaryContainer = action.copy(alpha = if (p.isLight) 0.14f else 0.22f).compositeOver(p.panel),
             onPrimaryContainer = action,
-        ),
-        typography = MaterialTheme.typography, shapes = MaterialTheme.shapes, content = content,
-    )
+        )
+    }
+    MaterialTheme(colorScheme = themed, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes, content = content)
 }
 
 private fun schemeFor(p: Palette): ColorScheme {

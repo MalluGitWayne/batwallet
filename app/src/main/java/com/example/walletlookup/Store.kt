@@ -121,7 +121,7 @@ class Store(context: Context) {
         // A wallet that wasn't saved before (newly added, or from a backup) starts clean: starting balances or a
         // payment log left from an earlier copy (e.g. deleted while a check was running) would show payments that
         // never happened. Its first check records fresh starting balances.
-        list.map { it.address }.filter { it !in before }.forEach { edit.remove("snap:$it").remove("activity:$it") }
+        list.map { it.address }.filter { it !in before }.forEach { edit.remove("snap:$it").remove("snapat:$it").remove("activity:$it") }
         edit.apply()
     }
 
@@ -267,7 +267,10 @@ class Store(context: Context) {
     /** Last known USD → currency rate, so values show instantly offline. */
     var currencyRate: Double
         get() = prefs.getFloat("currency_rate", 1f).toDouble()
-        set(v) = prefs.edit().putFloat("currency_rate", v.toFloat()).apply()
+        set(v) = prefs.edit().putFloat("currency_rate", v.toFloat()).putLong("currency_rate_at", System.currentTimeMillis()).apply()
+
+    /** When [currencyRate] was last fetched (0: never), so it isn't asked for again on every unlock. */
+    val currencyRateAt: Long get() = prefs.getLong("currency_rate_at", 0L)
 
     /** Folders you collapsed in the Wallets tab (kept after restarting the app). */
     var collapsedGroups: Set<String>
