@@ -82,6 +82,13 @@ Made by MalluWayne with Claude.
 
 Get the APK from the [Releases](../../releases) page and install it on Android 9 or newer.
 
+### Not seeing updates?
+
+Batwallet looks for new versions by itself (Settings → Updates). Versions **21.3 and older** look in a place that
+no longer exists, so they never find one. Install the latest APK by hand once from
+https://github.com/MalluGitWayne/batwallet/releases (it installs over the old one and keeps your wallets); after
+that, updates show up in the app again.
+
 ## Privacy
 
 There's no account and no server. Wallets and settings stay on the phone. The app only asks public
