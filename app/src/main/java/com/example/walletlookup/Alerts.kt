@@ -62,6 +62,8 @@ object Alerts {
     val appOnScreen: Boolean get() = appResumed && appUnlocked
 
     private const val CHANNEL = "payments"
+    /** Payments that arrive without sound: silent wallets, and quiet hours. */
+    const val QUIET_CHANNEL = "payments_quiet"
     const val BIG_CHANNEL = "big_payments"
     const val SUMMARY_CHANNEL = "daily_summary"
     private const val DAILY = "daily-summary"
@@ -258,6 +260,10 @@ object Alerts {
                 .apply { description = tr("Money received or sent from your saved wallets") }
         )
         nm.createNotificationChannel(
+            NotificationChannel(QUIET_CHANNEL, tr("Silent payments"), NotificationManager.IMPORTANCE_LOW)
+                .apply { description = tr("Payments from silent wallets, and during quiet hours") }
+        )
+        nm.createNotificationChannel(
             NotificationChannel(WATCH_CHANNEL, tr("Instant alerts running"), NotificationManager.IMPORTANCE_MIN)
                 .apply { description = tr("Small permanent notification while instant alerts are on") }
         )
@@ -277,13 +283,25 @@ object Alerts {
             .onFailure { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
     }
 
-    fun openAppIntent(context: Context): PendingIntent = PendingIntent.getActivity(
-        context, 0,
-        Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-        PendingIntent.FLAG_IMMUTABLE,
+    /** Opens the app; with [wallet], straight on that wallet (a payment alert's wallet). */
+    fun openAppIntent(context: Context, wallet: String? = null): PendingIntent = PendingIntent.getActivity(
+        context, wallet?.hashCode() ?: 0,
+        Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .apply { if (wallet != null) putExtra(EXTRA_OPEN_WALLET, wallet) },
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    internal fun notify(context: Context, id: Int, title: String, text: String, channel: String = CHANNEL) {
+    /** Within the quiet hours you chose (they may run past midnight, e.g. 23 to 7). */
+    fun inQuietHours(store: Store, hour: Int = java.time.LocalTime.now().hour): Boolean {
+        if (!store.quietHours) return false
+        val from = store.quietFrom; val to = store.quietTo
+        return if (from == to) false else if (from < to) hour in from until to else hour >= from || hour < to
+    }
+
+    /** Extra on the app's intent: the saved wallet to open (from a payment alert). */
+    const val EXTRA_OPEN_WALLET = "open_wallet"
+
+    internal fun notify(context: Context, id: Int, title: String, text: String, channel: String = CHANNEL, wallet: String? = null) {
         if (!canNotify(context)) return
         val markRead = PendingIntent.getBroadcast(
             context, id,
@@ -297,7 +315,7 @@ object Alerts {
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setContentIntent(openAppIntent(context))
+            .setContentIntent(openAppIntent(context, wallet))
             .addAction(0, tr("Mark as read"), markRead)
             .setAutoCancel(true)
         // With balances hidden or the app lock on, the lock screen shows only that something came in, not the amount
@@ -692,7 +710,14 @@ object Alerts {
                         (if (count == 1) all.single().first else "$count " + tr("payments")) + " · " + walletLabel(w)
                     val text = (if (count == 1) listOf(all.single().second) else all.map { (amount, details) -> "$amount · $details" }) +
                         listOfNotNull(balance)
-                    notify(context, start.toInt() xor w.address.hashCode(), title, text.joinToString("\n"), if (big) BIG_CHANNEL else CHANNEL)
+                    // Silent wallets never make a sound; in quiet hours only big payments still ring.
+                    val channel = when {
+                        w.silent -> QUIET_CHANNEL
+                        big -> BIG_CHANNEL
+                        inQuietHours(store) -> QUIET_CHANNEL
+                        else -> CHANNEL
+                    }
+                    notify(context, start.toInt() xor w.address.hashCode(), title, text.joinToString("\n"), channel, w.address)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -921,6 +946,26 @@ class WatchService : Service() {
     }
 }
 
+/** Payments in and out over a time span, valued in USDT: totals and how many. */
+data class PaymentTotals(val inUsd: BigDecimal, val inCount: Int, val outUsd: BigDecimal, val outCount: Int)
+
+/**
+ * Your own wallets' logged payments between [from] and [to] (epoch millis): money in and money out, in USDT (coins
+ * at today's price; dust and network fees left out). Exchange wallets count only what came in.
+ */
+fun paymentTotals(store: Store, from: Long, to: Long): PaymentTotals {
+    var inUsd = BigDecimal.ZERO; var outUsd = BigDecimal.ZERO; var ins = 0; var outs = 0
+    for (w in store.loadAddresses().filter { !it.contact && !it.archived && knownPlatform(it.address) == null }) {
+        for (s in store.loadActivity(w.address)) {
+            if (s.time < from || s.time >= to || isCoinDust(s.amount, s.symbol)) continue
+            val usd = (if (s.symbol.uppercase().startsWith("USD")) s.amount.abs() else transferUsd(s.amount.abs(), s.symbol)) ?: continue
+            if (s.amount.signum() > 0) { inUsd += usd; ins++ }
+            else if (!w.onExchange && usd >= BigDecimal("0.5")) { outUsd += usd; outs++ }
+        }
+    }
+    return PaymentTotals(inUsd, ins, outUsd, outs)
+}
+
 /** "Mark as read" button on payment notifications: simply dismisses that notification. */
 class MarkReadReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -964,12 +1009,23 @@ class DailySummaryWorker(context: Context, params: WorkerParameters) : Coroutine
         if (results.isEmpty()) return Result.success()
         val total = mine.mapNotNull { store.loadCache(it.address)?.totals?.usd }.fold(BigDecimal.ZERO, BigDecimal::add)
         val change = runCatching { dayChange(results) }.getOrNull()
+        // Yesterday's payments (from midnight to midnight): what came in and went out, and how many.
+        val today = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val day = paymentTotals(store, today - 86_400_000L, today)
         val text = buildString {
             append(tr("Total")).append(" ").append(if (store.hideBalances) "••••" else money(total))
             if (change != null) {
                 val sign = if (change.usd.signum() >= 0) "+" else "−"
                 append(" · ").append(sign).append(String.format(java.util.Locale.US, "%.2f", kotlin.math.abs(change.percent)))
                     .append("% ").append(tr("today"))
+            }
+            if (day.inCount + day.outCount > 0 && !store.hideBalances) {
+                append("\n").append(tr("Yesterday")).append(": ")
+                if (day.inCount > 0) append("+").append(money(day.inUsd)).append(" ").append(tr("in")).append(" (").append(day.inCount).append(")")
+                if (day.inCount > 0 && day.outCount > 0) append(" · ")
+                if (day.outCount > 0) append("−").append(money(day.outUsd)).append(" ").append(tr("out")).append(" (").append(day.outCount).append(")")
+            } else if (day.inCount + day.outCount == 0) {
+                append("\n").append(tr("No payments yesterday"))
             }
         }
         Alerts.notify(applicationContext, 9_000_001, tr("Your daily summary"), text, Alerts.SUMMARY_CHANNEL)

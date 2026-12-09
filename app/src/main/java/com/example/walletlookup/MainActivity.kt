@@ -320,8 +320,12 @@ class MainActivity : FragmentActivity() {
         sharedText(intent)?.let { shared = it }
     }
 
-    private fun sharedText(i: Intent?): String? =
-        if (i?.action == Intent.ACTION_SEND) i.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() } else null
+    private fun sharedText(i: Intent?): String? = when {
+        i?.action == Intent.ACTION_SEND -> i.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }
+        // A payment alert was tapped: its wallet opens (marked, so it isn't read as pasted text).
+        i?.getStringExtra(Alerts.EXTRA_OPEN_WALLET) != null -> OPEN_WALLET + i.getStringExtra(Alerts.EXTRA_OPEN_WALLET)
+        else -> null
+    }
 
     override fun onDestroy() {
         if (receiverRegistered) runCatching { unregisterReceiver(screenOffReceiver) }
@@ -526,6 +530,9 @@ private val DIGITS = Regex("[0-9]")
 @Composable
 fun hideable(text: String): String = if (LocalHidden.current) text.replace(DIGITS, "*") else text
 
+/** Marks a wallet to open (from a payment alert) among shared texts. */
+private const val OPEN_WALLET = "\u0000open:"
+
 private const val TAB_HOME = 0
 private const val TAB_WALLETS = 1
 private const val TAB_SETTINGS = 2
@@ -626,6 +633,12 @@ private fun App(
     // Latest transfers across your wallets (shown on Home), and the one opened from there.
     // Up to 30 latest payments across your wallets (Home shows 5; "See all" the rest).
     var recentTx by remember { mutableStateOf(store.loadRecentTx()) }
+    // Today's incoming payments (from the payment log), worked out again whenever Home's payments change.
+    val receivedToday = remember(recentTx) {
+        val midnight = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        runCatching { paymentTotals(store, midnight, Long.MAX_VALUE) }.getOrNull()
+    }
+    var showMonths by remember { mutableStateOf(false) }
     // Pull-to-refresh on Home (and a payment arriving) bumps this to collect recent transactions again.
     var recentForce by remember { mutableIntStateOf(0) }
     var hideSmall by remember { mutableStateOf(store.hideSmall) }
@@ -678,6 +691,11 @@ private fun App(
         scanning = false; txInfo = null; homeTx = null; historyFor = null
         trail = emptyList(); fromWallets = false
         tab = TAB_HOME
+        if (text.startsWith(OPEN_WALLET)) {
+            // From a payment alert: that wallet, as saved (with its network).
+            address = canonical(text.removePrefix(OPEN_WALLET))
+            return@LaunchedEffect
+        }
         if (!handleText(text)) {
             android.widget.Toast.makeText(context, tr("No wallet address found"), android.widget.Toast.LENGTH_SHORT).show()
         }
@@ -1178,6 +1196,8 @@ private fun App(
             }
             when (page) {
                 0 -> HomeTab(
+                    receivedToday = receivedToday,
+                    onOpenMonths = { showMonths = true },
                     onOpenUpdate = { SelfUpdate.openInSettings = true; tab = TAB_SETTINGS },
                     backupDue = backupDue,
                     onOpenBackup = { settingsRequest = "backup"; tab = TAB_SETTINGS },
@@ -1337,6 +1357,7 @@ private fun App(
                         updateSaved(saved + added)
                         // The backup's folder order: yours stays, folders only the backup knew are added after it.
                         groupOrder = store.importGroupOrder(json)
+                        store.importTxNotes(json)
                         syncAll()
                         added.size
                     },
@@ -1431,6 +1452,7 @@ private fun App(
     // An update in progress (started in Settings) and, once after updating, what changed.
     // Dialogs are windows above the lock screen's, so none may open while locked; they show once it's unlocked.
     if (!locked) UpdateProgressDialog()
+    if (showMonths && !locked) MonthsDialog(store) { showMonths = false }
     var whatsNew by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         if (justUpdated(context, saved.isNotEmpty())) releaseNotes(BatApp.appVersion(context))?.let {
@@ -1489,6 +1511,9 @@ private fun App(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomeTab(
+    /** Payments that came in today, for the Total card; tapping it opens the monthly summary. */
+    receivedToday: PaymentTotals?,
+    onOpenMonths: () -> Unit,
     saved: List<SavedAddress>,
     cache: Map<String, Cached>,
     syncing: Set<String>,
@@ -1564,7 +1589,10 @@ private fun HomeTab(
                     TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) { Text(backLabel) }
                 }
             } else {
-            item(key = "total") { TotalHeader(saved.filter { !it.contact && !it.archived && !it.onExchange }, cache, syncing, dayChange, onToggleHidden) }
+            item(key = "total") {
+                TotalHeader(saved.filter { !it.contact && !it.archived && !it.onExchange }, cache, syncing, dayChange, onToggleHidden,
+                    receivedToday, onOpenMonths)
+            }
             // A newer version found by the daily check (or by Settings): one small line, tap to update.
             if (newer != null) item(key = "updateBanner") { UpdateBanner(newer, onOpenUpdate) }
             if (backupDue != null) item(key = "backup") { BackupBanner(backupDue, onOpenBackup) }
@@ -1753,6 +1781,9 @@ private fun TotalHeader(
     syncing: Set<String>,
     change: DayChange?,
     onToggleHidden: () -> Unit,
+    /** What came in today (logged payments), and opens the monthly summary. */
+    receivedToday: PaymentTotals? = null,
+    onOpenMonths: () -> Unit = {},
 ) {
     // While balances load, a gold light sweeps along the card's bottom edge, fading in and out with the update.
     val busy = syncing.isNotEmpty()
@@ -1789,6 +1820,22 @@ private fun TotalHeader(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(tr("today"), style = MaterialTheme.typography.labelLarge, color = Muted)
+                }
+            }
+            // Received today: the payments that came in since midnight. Tap for this month and last month.
+            receivedToday?.takeIf { known.isNotEmpty() }?.let { r ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(top = 10.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onOpenMonths)
+                        .padding(vertical = 2.dp),
+                ) {
+                    Text(tr("Received today") + " ", style = MaterialTheme.typography.labelLarge, color = Muted)
+                    Text(
+                        if (r.inCount == 0) "—" else "+" + hideable(money(r.inUsd)) + " (" + r.inCount + ")",
+                        style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                        color = if (r.inCount == 0) Muted else UpGreen, translate = false,
+                    )
+                    Text("  ›", style = MaterialTheme.typography.labelLarge, color = Muted)
                 }
             }
         }
@@ -2519,6 +2566,7 @@ private fun WalletDialog(
     var addr by remember { mutableStateOf(initial.address) }
     var contact by remember { mutableStateOf(initial.contact) }
     var muted by remember { mutableStateOf(initial.muted) }
+    var silent by remember { mutableStateOf(initial.silent) }
     var net by remember { mutableStateOf(netOf(initial.address)) }
     var platform by remember { mutableStateOf(initial.platform) }
     var note by remember { mutableStateOf(initial.note) }
@@ -2579,6 +2627,7 @@ private fun WalletDialog(
                 }
                 OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Note (optional)") }, maxLines = 3)
                 if (!contact) SwitchRow("Mute alerts", "Still refreshed and logged, never notifies", muted) { muted = it }
+                if (!contact && !muted) SwitchRow("Silent alerts", "Notifies without sound or vibration", silent) { silent = it }
                 if (type == AddrType.EVM) {
                     Text("Network", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2593,7 +2642,8 @@ private fun WalletDialog(
                 onClick = {
                     val full = if (type == AddrType.EVM) withNet(rawAddress(addr), net) else addr
                     onConfirm(initial.copy(name = name.trim(), address = full, group = if (contact) "" else group.trim(),
-                        contact = contact, platform = if (contact) "" else platform, note = note.trim(), muted = !contact && muted))
+                        contact = contact, platform = if (contact) "" else platform, note = note.trim(), muted = !contact && muted,
+                        silent = !contact && !muted && silent))
                 },
                 enabled = name.isNotBlank() && type != null && duplicate == null,
             ) { Text("Save") }
@@ -2686,6 +2736,18 @@ private fun SettingsTab(
     // Whether that content is password-protected (kept through a restart, unlike the content itself).
     var exportLocked by rememberSaveable { mutableStateOf(false) }
     var lockedImport by remember { mutableStateOf<String?>(null) } // a password-protected backup waiting for its password
+    // Every logged payment of every wallet, as a spreadsheet file.
+    val csvExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        backupMessage = try {
+            val csv = paymentsCsv(store)
+            (context.contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException(tr("Couldn't open the file")))
+                .use { it.write(csv.toByteArray()) }
+            tr("Payments exported")
+        } catch (e: Exception) {
+            tr("Couldn't save the file") + ": ${e.message}"
+        }
+    }
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         val prepared = exportContent
         exportContent = null
@@ -2860,6 +2922,22 @@ private fun SettingsTab(
                     modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
                 )
             }
+            // Quiet hours: alerts still come, without sound; a big payment still rings.
+            var quiet by remember { mutableStateOf(store.quietHours) }
+            var quietFrom by remember { mutableIntStateOf(store.quietFrom) }
+            var quietTo by remember { mutableIntStateOf(store.quietTo) }
+            if (alerts) {
+                SwitchRow("Quiet hours", tr("Silent from %1 to %2 (big payments still ring)")
+                    .replace("%1", "%02d:00".format(quietFrom)).replace("%2", "%02d:00".format(quietTo)), quiet) { on ->
+                    quiet = on; store.quietHours = on
+                }
+                if (quiet) {
+                    Label("Starts at")
+                    ChipRow(listOf(21 to "21:00", 22 to "22:00", 23 to "23:00", 0 to "00:00"), quietFrom) { quietFrom = it; store.quietFrom = it }
+                    Label("Ends at")
+                    ChipRow(listOf(6 to "06:00", 7 to "07:00", 8 to "08:00", 9 to "09:00"), quietTo) { quietTo = it; store.quietTo = it }
+                }
+            }
             SwitchRow("Daily summary", "9 AM", daily) { on ->
                 daily = on; store.dailySummary = on; runCatching { Alerts.apply(context) }
             }
@@ -2896,6 +2974,8 @@ private fun SettingsTab(
                 OutlinedButton(onClick = { askExport = true }, enabled = saved.isNotEmpty()) { Text("Export") }
                 OutlinedButton(onClick = { importer.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Text("Import") }
             }
+            TextButton(onClick = { csvExporter.launch("batwallet-payments.csv") }, enabled = saved.isNotEmpty(),
+                contentPadding = PaddingValues(0.dp)) { Text("Export all payments (CSV)") }
             backupMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
         SettingGroup("Etherscan API key", tr(if (savedKey.isEmpty()) "Not set" else "Set"), open == "etherscan", { toggle("etherscan") }) {
@@ -3276,4 +3356,43 @@ private fun WalletNote(text: String, warning: Boolean) {
             }
         }
     }
+}
+
+
+/** This month and last month: what came in and went out (logged payments of your own wallets), in your currency. */
+@Composable
+private fun MonthsDialog(store: Store, onDismiss: () -> Unit) {
+    val zone = java.time.ZoneId.systemDefault()
+    val thisMonth = java.time.LocalDate.now().withDayOfMonth(1)
+    fun start(d: java.time.LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli()
+    val rows = remember {
+        listOf(thisMonth, thisMonth.minusMonths(1), thisMonth.minusMonths(2)).map { m ->
+            m to paymentTotals(store, start(m), start(m.plusMonths(1)))
+        }
+    }
+    val monthName = java.time.format.DateTimeFormatter.ofPattern("LLLL yyyy", java.util.Locale.forLanguageTag(I18n.lang))
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Payments by month") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                rows.forEach { (m, t) ->
+                    Column {
+                        Text(monthName.format(m).replaceFirstChar { it.uppercase() }, fontWeight = FontWeight.SemiBold, translate = false)
+                        Row {
+                            Text(tr("In") + " ", color = Muted)
+                            Text("+" + hideable(money(t.inUsd)) + " (" + t.inCount + ")", color = UpGreen, translate = false)
+                        }
+                        Row {
+                            Text(tr("Out") + " ", color = Muted)
+                            Text("−" + hideable(money(t.outUsd)) + " (" + t.outCount + ")", color = DownRed, translate = false)
+                        }
+                    }
+                }
+                Text("From the payments Batwallet logged for your wallets (not contacts or exchanges' own wallets).",
+                    style = MaterialTheme.typography.bodySmall, color = Muted)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
 }

@@ -724,6 +724,27 @@ internal fun TransactionScreen(
                         }
                     }
                 }
+                // Your own note on this payment ("rent for May", "Ali, 2 of 3"), kept with the transaction ID.
+                item {
+                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                    val store = remember { Store(ctx) }
+                    var note by remember(h) { mutableStateOf(store.txNote(h)) }
+                    var saved by remember(h) { mutableStateOf(note) }
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp)) {
+                            Text("Note", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            androidx.compose.material3.OutlinedTextField(
+                                value = note, onValueChange = { note = it }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                                placeholder = { Text("e.g. rent for May") }, maxLines = 4,
+                            )
+                            if (note.trim() != saved.trim()) {
+                                TextButton(onClick = { store.setTxNote(h, note); saved = note }, contentPadding = PaddingValues(0.dp)) {
+                                    Text("Save note")
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

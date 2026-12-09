@@ -171,3 +171,26 @@ fun shareHistoryCsv(context: Context, name: String?, address: String, history: L
     send.clipData = ClipData.newRawUri("CSV", uri)
     context.startActivity(Intent.createChooser(send, tr("Export history")))
 }
+
+/**
+ * Every payment logged for your saved wallets (the ones on Home and in alerts), newest first, as CSV: date, wallet,
+ * network, in/out, amount, coin, value in USDT, from, to, transaction ID and your note.
+ */
+fun paymentsCsv(store: Store): String {
+    fun q(v: String) = "\"" + v.replace("\"", "\"\"") + "\""
+    val fmtDate = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(java.time.ZoneId.systemDefault())
+    val rows = store.loadAddresses().filter { !it.contact }.flatMap { w -> store.loadActivity(w.address).map { w to it } }
+        .sortedByDescending { it.second.time }
+    return buildString {
+        append("Date,Wallet,Network,Direction,Amount,Coin,Value (USDT),From,To,Transaction ID,Note\n")
+        rows.forEach { (w, s) ->
+            val usd = if (s.symbol.uppercase().startsWith("USD")) s.amount.abs() else transferUsd(s.amount.abs(), s.symbol)
+            append(listOf(
+                q(fmtDate.format(java.time.Instant.ofEpochMilli(s.time))), q(walletLabel(w)), q(s.network),
+                if (s.amount.signum() > 0) "in" else "out", s.amount.abs().stripTrailingZeros().toPlainString(), q(s.symbol),
+                usd?.setScale(2, java.math.RoundingMode.HALF_UP)?.toPlainString() ?: "", q(s.from.orEmpty()), q(s.to.orEmpty()),
+                q(s.hash.orEmpty()), q(s.hash?.let { store.txNote(it) }.orEmpty()),
+            ).joinToString(",")).append("\n")
+        }
+    }
+}

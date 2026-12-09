@@ -25,6 +25,8 @@ data class SavedAddress(
     val archived: Boolean = false,
     /** Muted wallets are still refreshed and their payments logged, but they never notify. */
     val muted: Boolean = false,
+    /** Silent wallets notify without sound or vibration (big payments too). */
+    val silent: Boolean = false,
 )
 
 /** How the Wallets tab orders addresses. CUSTOM is your own order (Move up / Move down). */
@@ -52,7 +54,7 @@ fun parseBackup(json: String): List<SavedAddress> {
         if (address.isEmpty()) null
         else SavedAddress(o.optString("name", address.take(8)), address, o.optString("group", ""),
             o.optBoolean("contact", false), o.optBoolean("pinned", false), o.optString("platform", ""), o.optString("note", ""),
-            o.optBoolean("archived", false), o.optBoolean("muted", false))
+            o.optBoolean("archived", false), o.optBoolean("muted", false), o.optBoolean("silent", false))
     }.map(::foldered)
 }
 
@@ -105,7 +107,7 @@ class Store(context: Context) {
             val o = arr.getJSONObject(it)
             SavedAddress(o.getString("name"), o.getString("address"), o.optString("group", ""),
                 o.optBoolean("contact", false), o.optBoolean("pinned", false), o.optString("platform", ""), o.optString("note", ""),
-            o.optBoolean("archived", false), o.optBoolean("muted", false))
+            o.optBoolean("archived", false), o.optBoolean("muted", false), o.optBoolean("silent", false))
         }.map(::foldered)
     }
 
@@ -115,7 +117,7 @@ class Store(context: Context) {
         list.forEach {
             arr.put(JSONObject().put("name", it.name).put("address", it.address).put("group", it.group)
                 .put("contact", it.contact).put("pinned", it.pinned).put("platform", it.platform).put("note", it.note)
-                .put("archived", it.archived).put("muted", it.muted))
+                .put("archived", it.archived).put("muted", it.muted).put("silent", it.silent))
         }
         val edit = prefs.edit().putString("addresses", arr.toString()).putLong("addresses_changed", System.currentTimeMillis())
         // A wallet that wasn't saved before (newly added, or from a backup) starts clean: starting balances or a
@@ -137,7 +139,7 @@ class Store(context: Context) {
 
     var lockEnabled: Boolean
         get() = prefs.getBoolean("lock", true)
-        set(v) = prefs.edit().putBoolean("lock", v).apply()
+        set(v) { prefs.edit().putBoolean("lock", v).apply(); TotalWidget.refresh(appContext) }
 
     /** How long the app may stay in the background before asking for the fingerprint again (0 = every time). */
     var lockTimeoutSec: Int
@@ -149,14 +151,15 @@ class Store(context: Context) {
         get() = prefs.getBoolean("old_fees_cleaned", false)
         set(v) = prefs.edit().putBoolean("old_fees_cleaned", v).apply()
 
-    /** Payments the background alerts detected, newest first (kept per wallet, last 100). */
+    /** Payments the background alerts detected, newest first (kept per wallet, last 500: enough for monthly totals). */
     fun addActivity(address: String, entries: List<Seen>) = synchronized(ACTIVITY_LOCK) {
         saveActivity(address, entries + loadActivity(address))
+        TotalWidget.refresh(appContext)
     }
 
     /** Replaces the wallet's detected payments (e.g. after filling in details found later). */
     fun saveActivity(address: String, list: List<Seen>) {
-        val all = list.take(100)
+        val all = list.take(500)
         val arr = JSONArray()
         all.forEach {
             arr.put(JSONObject().put("sym", it.symbol).put("net", it.network).put("amt", it.amount.toPlainString()).put("t", it.time)
@@ -212,6 +215,35 @@ class Store(context: Context) {
     var bigPayment: Int
         get() = prefs.getInt("big_payment", 0)
         set(v) = prefs.edit().putInt("big_payment", v).apply()
+
+    /** Quiet hours: payment alerts arrive silently between [quietFrom] and [quietTo] (hours, 0–23); big ones still ring. */
+    var quietHours: Boolean
+        get() = prefs.getBoolean("quiet_hours", false)
+        set(v) = prefs.edit().putBoolean("quiet_hours", v).apply()
+    var quietFrom: Int
+        get() = prefs.getInt("quiet_from", 23)
+        set(v) = prefs.edit().putInt("quiet_from", v).apply()
+    var quietTo: Int
+        get() = prefs.getInt("quiet_to", 7)
+        set(v) = prefs.edit().putInt("quiet_to", v).apply()
+
+    /** Notes you wrote on transactions, by transaction ID. */
+    fun txNote(hash: String): String = prefs.getString("txnote:" + hash.lowercase(), "").orEmpty()
+    fun setTxNote(hash: String, note: String) {
+        val k = "txnote:" + hash.lowercase()
+        prefs.edit().apply { if (note.isBlank()) remove(k) else putString(k, note.trim()) }.apply()
+    }
+    /** Notes from a backup file: added, without replacing a note you already have on that transaction. */
+    fun importTxNotes(json: String) = runCatching {
+        val o = JSONObject(json.trim()).optJSONObject("tx_notes") ?: return@runCatching
+        val edit = prefs.edit()
+        o.keys().forEach { h -> if (txNote(h).isEmpty()) o.optString(h).takeIf { it.isNotBlank() }?.let { edit.putString("txnote:" + h.lowercase(), it) } }
+        edit.apply()
+    }
+
+    /** All transaction notes (for backups). */
+    fun txNotes(): Map<String, String> =
+        prefs.all.filterKeys { it.startsWith("txnote:") }.mapKeys { it.key.removePrefix("txnote:") }.mapValues { it.value.toString() }
 
     /** "app" locks the whole app; "wallets" locks only the Wallets tab. */
     /** App language: "en", "ru" or "hi". */
@@ -357,7 +389,7 @@ class Store(context: Context) {
 
     var hideBalances: Boolean
         get() = prefs.getBoolean("hide", false)
-        set(v) = prefs.edit().putBoolean("hide", v).apply()
+        set(v) { prefs.edit().putBoolean("hide", v).apply(); TotalWidget.refresh(appContext) }
 
     var etherscanKey: String
         get() = prefs.getString("etherscan_key", "").orEmpty()
@@ -374,10 +406,11 @@ class Store(context: Context) {
         loadAddresses().forEach {
             arr.put(JSONObject().put("name", it.name).put("address", it.address).put("group", it.group)
                 .put("contact", it.contact).put("pinned", it.pinned).put("platform", it.platform).put("note", it.note)
-                .put("archived", it.archived).put("muted", it.muted))
+                .put("archived", it.archived).put("muted", it.muted).put("silent", it.silent))
         }
         return JSONObject().put("app", "Batwallet").put("version", 2).put("wallets", arr)
-            .put("etherscan_key", etherscanKey).put("group_order", JSONArray(groupOrder)).toString(2)
+            .put("etherscan_key", etherscanKey).put("group_order", JSONArray(groupOrder))
+            .put("tx_notes", JSONObject(txNotes())).toString(2)
     }
 
     var alertsEnabled: Boolean
@@ -447,6 +480,7 @@ class Store(context: Context) {
             )
         }
         prefs.edit().putString("cache:$address", JSONObject().put("time", cached.time).put("results", arr).toString()).apply()
+        TotalWidget.refresh(appContext)
     }
 
     /** Last balances seen by the background checker, or null if this address was never checked. */

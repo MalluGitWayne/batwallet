@@ -424,3 +424,25 @@ New payment	Новый платёж	नया भुगतान
 Optional. A free key from etherscan.io gives complete, instant history on Ethereum. Its free plan doesn't cover BSC, Polygon, Arbitrum or Base; those use free sources either way.	Необязательно. Бесплатный ключ с etherscan.io даёт полную историю в Ethereum сразу. Бесплатный тариф не покрывает BSC, Polygon, Arbitrum и Base: для них в любом случае используются бесплатные источники.	वैकल्पिक। etherscan.io की मुफ़्त कुंजी से Ethereum पर पूरा इतिहास तुरंत मिलता है। इसका मुफ़्त प्लान BSC, Polygon, Arbitrum और Base को शामिल नहीं करता; उनके लिए हर हाल में मुफ़्त स्रोत इस्तेमाल होते हैं।
 TronGrid API key	Ключ API TronGrid	TronGrid API कुंजी
 Optional. Without a key TronGrid allows little and sometimes refuses, so Tron history and payment details can be late. A free key from trongrid.io lifts that.	Необязательно. Без ключа TronGrid даёт мало запросов и иногда отказывает, поэтому история Tron и детали платежей могут запаздывать. Бесплатный ключ с trongrid.io снимает это ограничение.	वैकल्पिक। बिना कुंजी के TronGrid कम अनुरोध देता है और कभी-कभी मना कर देता है, इसलिए Tron इतिहास और भुगतान विवरण देर से आ सकते हैं। trongrid.io की मुफ़्त कुंजी यह सीमा हटा देती है।
+in	получено	आया
+out	отправлено	गया
+No payments yesterday	Вчера платежей не было	कल कोई भुगतान नहीं
+Received today	Получено сегодня	आज मिला
+Payments by month	Платежи по месяцам	महीने के हिसाब से भुगतान
+In	Получено	आया
+Out	Отправлено	गया
+From the payments Batwallet logged for your wallets (not contacts or exchanges' own wallets).	По платежам, которые Batwallet записал для ваших кошельков (без контактов и собственных кошельков бирж).	आपके वॉलेट के लिए Batwallet द्वारा दर्ज भुगतानों से (संपर्क और एक्सचेंजों के अपने वॉलेट शामिल नहीं)।
+Silent alerts	Беззвучные уведомления	बिना आवाज़ के अलर्ट
+Notifies without sound or vibration	Уведомляет без звука и вибрации	बिना आवाज़ या कंपन के सूचना देता है
+Silent payments	Беззвучные платежи	बिना आवाज़ के भुगतान
+Payments from silent wallets, and during quiet hours	Платежи на беззвучные кошельки и в тихие часы	बिना आवाज़ वाले वॉलेट के भुगतान, और शांत घंटों के दौरान
+Quiet hours	Тихие часы	शांत घंटे
+Silent from %1 to %2 (big payments still ring)	Без звука с %1 до %2 (крупные платежи всё равно со звуком)	%1 से %2 तक बिना आवाज़ (बड़े भुगतान फिर भी बजेंगे)
+Starts at	Начало	शुरू
+Ends at	Конец	ख़त्म
+Note	Заметка	नोट
+e.g. rent for May	например, аренда за май	जैसे मई का किराया
+Save note	Сохранить заметку	नोट सेव करें
+Export all payments (CSV)	Экспорт всех платежей (CSV)	सभी भुगतान निर्यात करें (CSV)
+Payments exported	Платежи экспортированы	भुगतान निर्यात हो गए
+Couldn't save the file	Не удалось сохранить файл	फ़ाइल सेव नहीं हो सकी
