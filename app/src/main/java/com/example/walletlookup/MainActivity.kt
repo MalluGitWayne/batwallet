@@ -220,6 +220,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        prompt // made now (not when first needed): a prompt left open over a screen rebuild reports here
         store = Store(this)
         // Recreated after a rotation (or other change): the shared text was already read from the intent and must not
         // be handled twice; one still waiting (e.g. behind the lock screen) comes back from the saved state.
@@ -398,22 +399,37 @@ class MainActivity : FragmentActivity() {
     private fun confirm(title: String, onOk: () -> Unit) {
         if (!lockEnabled || !canAuthenticate()) { onOk(); return }
         authInProgress = true
+        pendingOk = onOk
+        prompt.authenticate(
+            BiometricPrompt.PromptInfo.Builder().setTitle(tr(title)).setAllowedAuthenticators(AUTHENTICATORS).build()
+        )
+    }
+
+    /**
+     * What a fingerprint prompt that is open is for: a confirmation's action, or null for unlocking the app. Not kept
+     * when the screen is rebuilt (dark mode switched, a fold) while the prompt is open: the prompt then still reports
+     * to the new screen ([prompt] is made in onCreate for that), and unlocks it.
+     */
+    private var pendingOk: (() -> Unit)? = null
+
+    /** The one fingerprint prompt, made in onCreate so a prompt that outlives a screen rebuild reports to the new one. */
+    private val prompt: BiometricPrompt by lazy {
         BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                 authInProgress = false
                 relockIfCancelled = false
-                onOk()
+                val ok = pendingOk
+                pendingOk = null
+                if (ok != null) ok() else locked = false
             }
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                 authInProgress = false
-                // The app was left long enough to lock while this prompt was open, and it ended without the
-                // fingerprint/PIN: lock now.
-                if (relockIfCancelled) locked = true
-                relockIfCancelled = false
+                // A confirmation cancelled after the app was left long enough to lock while it was open: lock now.
+                if (pendingOk != null && relockIfCancelled) locked = true
+                if (pendingOk != null) relockIfCancelled = false
+                pendingOk = null
             }
-        }).authenticate(
-            BiometricPrompt.PromptInfo.Builder().setTitle(tr(title)).setAllowedAuthenticators(AUTHENTICATORS).build()
-        )
+        })
     }
 
     private fun canAuthenticate() =
@@ -422,17 +438,7 @@ class MainActivity : FragmentActivity() {
     private fun authenticate() {
         if (!canAuthenticate()) { locked = false; return }
         authInProgress = true
-        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
-            object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    authInProgress = false
-                    relockIfCancelled = false
-                    locked = false
-                }
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    authInProgress = false
-                }
-            })
+        pendingOk = null
         prompt.authenticate(
             BiometricPrompt.PromptInfo.Builder()
                 .setTitle(tr("Unlock"))

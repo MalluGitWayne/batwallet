@@ -5,12 +5,12 @@ plugins {
 
 android {
     namespace = "com.example.walletlookup"
-    compileSdk = 36
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
 
     defaultConfig {
         applicationId = "com.malluwayne.batwallet"
         minSdk = 28
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 82
         versionName = "22.3"
     }
@@ -57,19 +57,19 @@ android {
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2026.02.01"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
-    implementation("androidx.activity:activity-compose:1.10.1")
-    implementation("androidx.fragment:fragment-ktx:1.8.6")
-    implementation("androidx.biometric:biometric:1.1.0")
-    implementation("androidx.work:work-runtime-ktx:2.10.1")
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.fragment:fragment-ktx:1.9.1")
+    implementation("androidx.biometric:biometric:1.4.0")
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
     // Installs the speed profiles that come with Compose, so a sideloaded APK starts and scrolls like a Play Store one.
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20240303")
+    testImplementation("org.json:json:20260814")
 }
 
 // The logic checks (app/src/test) run before every release build, so a broken one stops the release.
