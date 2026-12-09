@@ -132,6 +132,25 @@ object Alerts {
             ?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0
     }.getOrDefault(false)
 
+    /**
+     * After the app's data was restored onto another phone (Google backup, phone-to-phone transfer): the saved
+     * starting balances are from whenever the backup was made, so the first check would alert everything that moved
+     * since as one big "payment". They're dropped instead, and the first check takes today's balances. Recognised by
+     * the phone's app ID (ANDROID_ID), which differs on another phone and stays the same across updates.
+     */
+    fun resetIfRestored(context: Context) {
+        val id = android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: return
+        val store = Store(context)
+        val before = store.deviceId
+        if (before == id) return
+        if (before != null) {
+            store.clearSnapshots()
+            val alerts = context.getSharedPreferences("alerts", Context.MODE_PRIVATE)
+            alerts.edit().apply { alerts.all.keys.filter { it.startsWith("checked:") }.forEach { remove(it) } }.apply()
+        }
+        store.deviceId = id
+    }
+
     /** A wallet to check and a way to check it: otherwise instant mode needn't keep the phone awake. */
     fun somethingToWatch(context: Context): Boolean = runCatching {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
@@ -281,9 +300,21 @@ object Alerts {
             .setContentIntent(openAppIntent(context))
             .addAction(0, tr("Mark as read"), markRead)
             .setAutoCancel(true)
-            .build()
+        // With balances hidden or the app lock on, the lock screen shows only that something came in, not the amount
+        // or which wallet; unlocking the phone shows the whole notification.
+        val store = Store(context)
+        if (store.hideBalances || store.lockEnabled) {
+            n.setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(
+                NotificationCompat.Builder(context, channel)
+                    .setSmallIcon(R.drawable.ic_stat_bat)
+                    .setColor(0xFF9E9E9E.toInt())
+                    .setContentTitle("Batwallet")
+                    .setContentText(tr(if (channel == SUMMARY_CHANNEL) "Your daily summary" else "New payment"))
+                    .build()
+            )
+        }
         try {
-            NotificationManagerCompat.from(context).notify(id, n)
+            NotificationManagerCompat.from(context).notify(id, n.build())
         } catch (_: SecurityException) {
             // Permission was revoked between the check and the call.
         }
@@ -449,6 +480,7 @@ object Alerts {
         fiat = store.currency
         fiatRate = store.currencyRate
         etherscanKey = store.etherscanKey // also when only the background runs (after a reboot)
+        tronGridKey = store.tronKey
         if (historyPrefs == null) historyPrefs = context.getSharedPreferences("history", Context.MODE_PRIVATE) // saved prices
 
         // Lighter checks: only the networks a wallet actually uses, with a full sweep every 10 minutes (also in
@@ -593,7 +625,9 @@ object Alerts {
                         ?: listOf(diff to (matches[key] ?: coins[key]))
                 val worth = changes.filter { (key, diff) ->
                     val sym = key.substringBefore("|")
-                    key !in fees && (!exchange || diff.signum() > 0) && !isCoinDust(diff, sym) &&
+                    // Exchange wallets: only money coming in counts. A deposit and a bigger sweep out between two
+                    // checks still have the deposit among their payments, though the difference is negative.
+                    key !in fees && (!exchange || paymentsOf(key, diff).any { it.first.signum() > 0 }) && !isCoinDust(diff, sym) &&
                         paymentsOf(key, diff).any { passesMin(it.first, sym) }
                 }
 
@@ -794,7 +828,9 @@ class BalanceWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             runCatching { ContextCompat.startForegroundService(applicationContext, Intent(applicationContext, WatchService::class.java)) }
         }
         // The instant service is checking every 30 seconds: a second check on top of it would only repeat its work.
-        if (!(store.instantAlerts && WatchService.running)) Alerts.checkInBackground(applicationContext)
+        // Unless it has stalled (no check for 2 minutes, e.g. the phone slept while it waited for a network).
+        val serviceBusy = store.instantAlerts && WatchService.running && System.currentTimeMillis() - Alerts.lastCheck(applicationContext) < 120_000L
+        if (!serviceBusy) Alerts.checkInBackground(applicationContext)
         return Result.success()
     }
 }
@@ -922,6 +958,7 @@ class DailySummaryWorker(context: Context, params: WorkerParameters) : Coroutine
         fiat = store.currency
         fiatRate = store.currencyRate
         etherscanKey = store.etherscanKey // also when only the background runs (after a reboot)
+        tronGridKey = store.tronKey
         val mine = store.loadAddresses().filter { !it.contact && !it.archived && !it.onExchange }
         val results = mine.flatMap { store.loadCache(it.address)?.results.orEmpty() }
         if (results.isEmpty()) return Result.success()

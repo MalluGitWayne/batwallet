@@ -1121,10 +1121,23 @@ suspend fun dayChange(results: List<ChainResult>): DayChange? = withContext(Disp
 // ===================== Helpers =====================
 
 internal fun http(url: String, body: String? = null, headers: Map<String, String> = emptyMap()): String {
-    val (code, text) = request(url, body, headers)
-    if (code !in 200..299) throw httpError(code, text)
+    val tron = url.startsWith("https://api.trongrid.io/")
+    // TronGrid refused a moment ago (it then suspends the phone for about 30 seconds): don't ask again yet.
+    if (tron && System.currentTimeMillis() < tronBlockedUntil) throw IOException("Rate limited by the API, try again in a minute")
+    val (code, text) = request(url, body, if (tron && tronGridKey.isNotBlank()) headers + ("TRON-PRO-API-KEY" to tronGridKey) else headers)
+    if (code !in 200..299) {
+        // TronGrid says "too busy" as 403 or 503 as well as 429.
+        if (tron && code in setOf(403, 429, 503)) {
+            tronBlockedUntil = System.currentTimeMillis() + 60_000
+            throw IOException("Rate limited by the API, try again in a minute")
+        }
+        throw httpError(code, text)
+    }
     return text
 }
+
+/** Until when TronGrid isn't asked again after refusing (see [http]). */
+@Volatile private var tronBlockedUntil = 0L
 
 /** The error [http] throws for a failed status: "Rate limited…" for 429, else "HTTP <code> <start of the body>". */
 private fun httpError(code: Int, text: String): IOException =

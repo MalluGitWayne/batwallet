@@ -88,6 +88,9 @@ internal fun historyOf(network: String, parts: List<Part>): History {
 /** Optional free Etherscan API key (Settings). Its free plan covers Ethereum and some networks, not BSC/Base/Polygon/Arbitrum. */
 @Volatile var etherscanKey: String = ""
 
+/** Optional TronGrid key (Settings), sent with every TronGrid request. */
+@Volatile var tronGridKey: String = ""
+
 /** The ERC-20 Transfer event, which every stablecoin transfer on an EVM network emits. */
 internal const val TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
 /**
@@ -342,8 +345,8 @@ fun pickTransfers(candidates: List<Transfer>, change: java.math.BigDecimal, time
     // gap (the phone stopped the app, or was off) that's several payments, which are then all found, each with its
     // own details, instead of one "payment" of the difference that no transaction matches.
     if (since > 0) {
-        // 20 seconds of slack for clocks and nodes that run a little apart.
-        val between = candidates.filter { it.time > since - 20_000L && it.time <= time + 5 * 60_000L }
+        // A minute of slack: the balances are read a little before they're saved, and clocks and nodes run apart.
+        val between = candidates.filter { it.time > since - 60_000L && it.time <= time + 5 * 60_000L }
         val net = between.fold(java.math.BigDecimal.ZERO) { s, t -> s + if (t.incoming) t.amount else t.amount.negate() }
         // Stablecoins: up to 5 cents apart, the hidden dust transfers ("address poisoning" spam under a cent, which
         // BSC wallets get all the time) are in the balance but not in the list. Coins must add up exactly.
@@ -452,11 +455,18 @@ private suspend fun historyRaw(raw: String, networks0: Set<String>?): List<Histo
                             // already listed. Not for the alerts' own look back (up to 50): that scan is far too
                             // slow for a check, and made it give up on finding the payments at all.
                             quick.bounded && historyLimit > 50 -> {
-                                val older = runCatching { evmHistory(c, a) }.getOrNull()
+                                // Enough from the scan to get past what Binplorer already listed.
+                                val asked = historyLimit
+                                val older = runCatching {
+                                    historyLimitLocal.set(asked + quick.items.size)
+                                    try { evmHistory(c, a) } finally { historyLimitLocal.set(asked) }
+                                }.getOrNull()
                                 val have = quick.items.mapNotNull { it.hash?.lowercase() }.toSet()
-                                listOfNotNull(
+                                // The scan failed (a busy node): Binplorer's list as it was, so Load more stays.
+                                if (older == null) listOf(quick)
+                                else listOf(
                                     Part(quick.items),
-                                    older?.let { o -> Part(o.items.filter { it.hash?.lowercase() !in have }, o.bounded, o.reach, o.grows, o.note, o.supported) },
+                                    Part(older.items.filter { it.hash?.lowercase() !in have }, older.bounded, older.reach, older.grows, older.note, older.supported),
                                 )
                             }
                             else -> listOf(quick)
@@ -467,7 +477,7 @@ private suspend fun historyRaw(raw: String, networks0: Set<String>?): List<Histo
                 }
             }.awaitAll() + noSource
         }
-        AddrType.TRON -> listOf(safeHistory("Tron") { tronHistory(a) })
+        AddrType.TRON -> listOf(safeHistory("Tron") { tronCached(a) })
         AddrType.APTOS -> listOf(safeHistory("Aptos") { aptosCached(a) })
         AddrType.TON -> listOf(safeHistory("TON") { tonHistory(a) })
         else -> coinHistory(type, a, networks) ?: listOf(History(type.label, supported = false, note = noHistoryNote(type.label)))
@@ -639,7 +649,15 @@ private fun logHistory(c: EvmHist, a: String): Part {
     val maxRequests = 4 + (historyLimit - 25) / 50 * 4
     val want = historyLimit
     val node = LOG_NODES.getValue(c.chainId)
-    val key = "loghist:${c.chainId}:${a.lowercase()}"
+    // The network's stablecoins with the same decimals as its history token (USDT and USDC on BSC, Polygon,
+    // Arbitrum): one filter asks for all of them, so the scan costs the same and USDC isn't missing.
+    val tokens = (listOf(c.token to c.symbol) + EVM_CHAINS.firstOrNull { it.name == c.name }?.tokens.orEmpty()
+        .filter { it.decimals == c.decimals }.map { it.contract to it.symbol.substringBefore(" (") })
+        .distinctBy { it.first.lowercase() }
+    val symbolOf = tokens.associate { it.first.lowercase() to it.second }
+    val contracts = JSONArray(tokens.map { it.first })
+    // "loghist2": scans now cover USDC too, so the old USDT-only ones are scanned again.
+    val key = "loghist2:${c.chainId}:${a.lowercase()}"
     val me = "0x" + a.removePrefix("0x").lowercase().padStart(64, '0')
     fun call(id: Int, method: String, params: JSONArray) =
         JSONObject().put("jsonrpc", "2.0").put("id", id).put("method", method).put("params", params)
@@ -659,7 +677,7 @@ private fun logHistory(c: EvmHist, a: String): Part {
         ranges.forEachIndexed { i, r ->
             fun filter(topics: JSONArray) = JSONArray().put(JSONObject()
                 .put("fromBlock", "0x" + r.first.toString(16)).put("toBlock", "0x" + r.last.toString(16))
-                .put("address", c.token).put("topics", topics))
+                .put("address", contracts).put("topics", topics))
             batch.put(call(i * 2, "eth_getLogs", filter(JSONArray().put(TRANSFER_TOPIC).put(me))))
             batch.put(call(i * 2 + 1, "eth_getLogs", filter(JSONArray().put(TRANSFER_TOPIC).put(JSONObject.NULL).put(me))))
         }
@@ -682,6 +700,7 @@ private fun logHistory(c: EvmHist, a: String): Part {
                     .put("b", BigInteger(log.getString("blockNumber").removePrefix("0x"), 16).toLong())
                     .put("f", "0x" + topics.getString(1).takeLast(40)).put("t", "0x" + topics.getString(2).takeLast(40))
                     .put("v", log.getString("data").removePrefix("0x").ifEmpty { "0" })
+                    .put("c", log.optString("address").lowercase())
             }
         }
     }
@@ -753,7 +772,7 @@ private fun logHistory(c: EvmHist, a: String): Part {
         val incoming = to.equals(a, ignoreCase = true)
         val hash = l.getString("h")
         Transfer(incoming, amount(BigInteger(l.getString("v"), 16), c.decimals), if (incoming) from else to,
-            l.optLong("ts", 0L), c.txBase + hash, hash, from, to, c.symbol)
+            l.optLong("ts", 0L), c.txBase + hash, hash, from, to, symbolOf[l.optString("c")] ?: c.symbol)
     }
     val since = if (oldest <= latest) runCatching {
         BigInteger(JSONObject(node.post(call(1, "eth_getBlockByNumber", JSONArray().put("0x" + oldest.toString(16)).put(false)).toString()))
@@ -767,6 +786,23 @@ private fun logHistory(c: EvmHist, a: String): Part {
         note = if (reachedStart || since == null) null
         else tr("Checked back to") + " ${date(since)}. " + tr("Load more looks further back."),
     )
+}
+
+/**
+ * TronGrid limits keyless use hard and refuses when busy: a Tron history is reused for 2 minutes (same address and
+ * limit), and when TronGrid refuses, the last good one is shown instead of an error.
+ */
+private val tronAnswers = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, History>>()
+
+private fun tronCached(a: String): History {
+    val key = "$a|$historyLimit"
+    val now = System.currentTimeMillis()
+    tronAnswers[key]?.let { (t, h) -> if (now - t < 120_000) return h }
+    return try {
+        tronHistory(a).also { tronAnswers[key] = now to it }
+    } catch (e: Exception) {
+        tronAnswers[key]?.second ?: throw e
+    }
 }
 
 private fun tronHistory(a: String): History {
@@ -1333,7 +1369,8 @@ object HistoryCache {
         val drop = prefs.all.keys.filter { k ->
             when {
                 k.startsWith("histcache:") -> k.removePrefix("histcache:") !in keep
-                k.startsWith("loghist:") -> k.substringAfterLast(':') !in keep
+                k.startsWith("loghist:") -> true // the old USDT-only scans, replaced by loghist2
+                k.startsWith("loghist2:") -> k.substringAfterLast(':') !in keep
                 else -> false
             }
         }

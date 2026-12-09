@@ -255,6 +255,7 @@ class MainActivity : FragmentActivity() {
         UpdateState.load(applicationContext) // the daily check itself runs from onResume
         SelfUpdate.cleanUp(this)
         etherscanKey = store.etherscanKey
+        tronGridKey = store.tronKey
         // Alerts can do nothing without the notification permission: if it was taken away, switch them off.
         if (store.alertsEnabled && !Alerts.canNotify(this)) store.alertsEnabled = false
         // Background alerts and the screen-off lock are extras: if either fails, the app still opens.
@@ -430,8 +431,8 @@ class MainActivity : FragmentActivity() {
             })
         prompt.authenticate(
             BiometricPrompt.PromptInfo.Builder()
-                .setTitle("Unlock")
-                .setSubtitle("Use your fingerprint (or phone PIN)")
+                .setTitle(tr("Unlock"))
+                .setSubtitle(tr("Use your fingerprint (or phone PIN)"))
                 .setAllowedAuthenticators(AUTHENTICATORS)
                 .build()
         )
@@ -483,14 +484,23 @@ private fun LockScreen(onUnlock: () -> Unit) {
  */
 internal fun mergeRecent(all: List<Triple<String, String, Transfer>>): List<Triple<String, String, Transfer>> {
     val unique = mutableListOf<Triple<String, String, Transfer>>()
+    // Entries that already stand for an alert without an ID: each transfer accounts for one alert at most, so two
+    // separate 50 USDT payments can't both be folded into a single transfer.
+    val claimed = HashSet<Int>()
     for (x in all.sortedByDescending { it.third.txUrl != null }) {
         val t = x.third
-        val dup = unique.any { (w, _, u) ->
-            w == x.first && u.incoming == t.incoming && u.symbol == t.symbol &&
-                (if (t.hash != null && u.hash != null) u.hash.equals(t.hash, true)
-                else u.amount.compareTo(t.amount) == 0 && sameAlert(t, u))
+        val dup = unique.indices.firstOrNull { i ->
+            val (w, _, u) = unique[i]
+            w == x.first && u.incoming == t.incoming && u.symbol == t.symbol && when {
+                t.hash != null && u.hash != null -> u.hash.equals(t.hash, true)
+                u.amount.compareTo(t.amount) != 0 -> false
+                // Both without an ID: two log entries, so two payments, unless it's the very same entry again.
+                t.hash == null && u.hash == null -> t.time == u.time
+                else -> i !in claimed && sameAlert(t, u)
+            }
         }
-        if (!dup) unique += x
+        if (dup == null) unique += x
+        else if (t.hash == null || unique[dup].third.hash == null) claimed += dup
     }
     return unique.sortedByDescending { it.third.time }.take(30)
 }
@@ -702,8 +712,8 @@ private fun App(
         return merged
     }
 
-    // When every wallet was last refreshed (plain field: nothing on screen depends on it).
-    var lastFullSync = 0L
+    // When every wallet was last refreshed without a failure (kept across redraws; nothing on screen shows it).
+    val lastFullSync = remember { java.util.concurrent.atomic.AtomicLong(0L) }
 
     suspend fun sync(addr: String) {
         val type = detect(addr) ?: return
@@ -725,7 +735,6 @@ private fun App(
         // Asked while one is running (a backup imported, say): run once more after it, so wallets added meanwhile
         // don't wait for the next refresh.
         if (syncJob?.isActive == true) { syncAgain = true; return }
-        lastFullSync = System.currentTimeMillis()
         // Your wallets first, then contacts (their balances are shown but never counted in your total).
         // Three at a time: much faster than one by one, still gentle on the free services.
         syncJob = scope.launch {
@@ -742,6 +751,8 @@ private fun App(
                 all(now.filter { it.contact })
                 done += now.map { it.address }
             } while (syncAgain)
+            // Only a refresh that worked counts as "just refreshed" (offline, it's tried again on coming back).
+            if (failed.isEmpty()) lastFullSync.set(System.currentTimeMillis())
         }
     }
 
@@ -816,7 +827,7 @@ private fun App(
                 stopped = false
                 // Away for a moment (copying an address from another app, say): what's on screen is seconds old,
                 // so every wallet isn't fetched again. Pull down still refreshes at once.
-                if (System.currentTimeMillis() - lastFullSync >= 45_000L) {
+                if (System.currentTimeMillis() - lastFullSync.get() >= 45_000L) {
                     syncAll()
                     recentForced.set(true)
                     recentRequests.trySend(Unit)
@@ -1101,6 +1112,8 @@ private fun App(
     }
 
     CompositionLocalProvider(LocalHidden provides hidden) {
+    // Dialogs and full-screen pages opened from a tab take that tab's colour (a page in the pager sets its own).
+    TabTheme(when (tab) { TAB_WALLETS -> TabAccent.Wallets; TAB_SETTINGS -> TabAccent.Settings; else -> TabAccent.Home }) {
     Box(Modifier.fillMaxSize()) {
     Scaffold(
         bottomBar = {
@@ -1469,6 +1482,7 @@ private fun App(
             address = canonical(withNet(raw, net))
         }
     }
+    } // TabTheme
     }
 }
 
@@ -2685,7 +2699,8 @@ private fun SettingsTab(
             return@rememberLauncherForActivityResult
         }
         backupMessage = try {
-            (context.contentResolver.openOutputStream(uri) ?: throw java.io.IOException(tr("Couldn't open the file")))
+            // "wt": replacing an older, bigger backup file must not leave its end behind (that file wouldn't open).
+            (context.contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException(tr("Couldn't open the file")))
                 .use { it.write(content.toByteArray()) }
             System.currentTimeMillis().let { store.lastBackup = it; onBackedUp(it) }
             tr("Backup saved") + " (${saved.size})."
@@ -2885,7 +2900,7 @@ private fun SettingsTab(
         }
         SettingGroup("Etherscan API key", tr(if (savedKey.isEmpty()) "Not set" else "Set"), open == "etherscan", { toggle("etherscan") }) {
             Text(
-                "Optional. A free key from etherscan.io gives complete, instant history on BSC, Polygon, Arbitrum and Base. Without one, free sources are used.",
+                "Optional. A free key from etherscan.io gives complete, instant history on Ethereum. Its free plan doesn't cover BSC, Polygon, Arbitrum or Base; those use free sources either way.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             OutlinedTextField(
@@ -2899,6 +2914,26 @@ private fun SettingsTab(
                     enabled = keyText != savedKey,
                 ) { Text("Save") }
                 if (savedKey.isNotEmpty()) TextButton(onClick = { keyText = ""; store.etherscanKey = ""; etherscanKey = ""; savedKey = "" }) { Text("Clear") }
+            }
+        }
+        var tronText by remember { mutableStateOf(store.tronKey) }
+        var tronSaved by remember { mutableStateOf(store.tronKey) }
+        SettingGroup("TronGrid API key", tr(if (tronSaved.isEmpty()) "Not set" else "Set"), open == "trongrid", { toggle("trongrid") }) {
+            Text(
+                "Optional. Without a key TronGrid allows little and sometimes refuses, so Tron history and payment details can be late. A free key from trongrid.io lifts that.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(
+                value = tronText, onValueChange = { tronText = it.trim() }, singleLine = true, label = { Text("API key") },
+                textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+                OutlinedButton(
+                    onClick = { store.tronKey = tronText; tronGridKey = tronText; tronSaved = tronText },
+                    enabled = tronText != tronSaved,
+                ) { Text("Save") }
+                if (tronSaved.isNotEmpty()) TextButton(onClick = { tronText = ""; store.tronKey = ""; tronGridKey = ""; tronSaved = "" }) { Text("Clear") }
             }
         }
         }
@@ -3117,14 +3152,14 @@ private fun SettingGroup(title: String, summary: String, expanded: Boolean, onTo
         val tint = when (title) {
             "Language" -> ComposeColor(0xFF0A84FF); "Currency" -> ComposeColor(0xFF30D158)
             "Notifications" -> ComposeColor(0xFFFF3B30); "Security" -> ComposeColor(0xFF8E8E93); "Backup" -> ComposeColor(0xFF00C7BE)
-            "Etherscan API key" -> ComposeColor(0xFF5E5CE6); "Updates" -> ComposeColor(0xFFFF9F0A)
+            "Etherscan API key" -> ComposeColor(0xFF5E5CE6); "TronGrid API key" -> ComposeColor(0xFFEB0029); "Updates" -> ComposeColor(0xFFFF9F0A)
             else -> ComposeColor(0xFFFF2D55)
         }
         when (title) {
             "Notifications" -> IconTile(tint, Icons.Filled.Notifications)
             "Security" -> IconTile(tint, Icons.Filled.Lock)
             "Backup" -> IconTile(tint, Icons.Filled.Share)
-            "Etherscan API key" -> IconTile(tint, Icons.Filled.Build)
+            "Etherscan API key", "TronGrid API key" -> IconTile(tint, Icons.Filled.Build)
             "Report a problem" -> IconTile(tint, Icons.Filled.Info)
             "Updates" -> IconTile(tint, Icons.Filled.Refresh)
             else -> IconTile(tint, glyph = when (title) { "Language" -> "Aa"; "Currency" -> "$"; else -> "↗" })

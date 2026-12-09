@@ -16,8 +16,16 @@ android {
     }
 
     // Release key: kept outside the project (path and password in ~/.gradle/gradle.properties, never in git).
-    // Without it (someone building from the source) releases fall back to the debug key.
+    // Without it a release build stops, unless -PallowDebugSigning=true (someone building from the source): an APK
+    // signed with the debug key can't update phones that have Batwallet installed.
     val releaseKey = providers.gradleProperty("BATWALLET_STORE_FILE").orNull?.let { file(it) }?.takeIf { it.exists() }
+    val allowDebugSigning = providers.gradleProperty("allowDebugSigning").orNull == "true"
+    gradle.taskGraph.whenReady {
+        if (releaseKey == null && !allowDebugSigning && allTasks.any { it.path == ":app:packageRelease" }) {
+            throw GradleException("Release key not found (BATWALLET_STORE_FILE in ~/.gradle/gradle.properties). " +
+                "Add it, or build with -PallowDebugSigning=true for a debug-signed test build.")
+        }
+    }
     signingConfigs {
         if (releaseKey != null) create("release") {
             storeFile = releaseKey

@@ -168,7 +168,9 @@ fun SendCheckDialog(onOpen: (String) -> Unit, onDismiss: () -> Unit) {
         job = scope.launch {
             val out = mutableListOf<Pair<Level, String>>()
             val raw = rawAddress(a)
-            lookalikeSource.firstOrNull { rawAddress(it.address).equals(raw, true) }?.let { w ->
+            // Letter case only counts as the same address where the network ignores it (0x, bc1, …): on Tron or
+            // Solana, an address that differs only in capitals is someone else's.
+            lookalikeSource.firstOrNull { rawAddress(it.address).equals(raw, ignoreCase = ignoresCase(raw) && ignoresCase(it.address)) }?.let { w ->
                 out += Level.GOOD to (tr(if (w.contact) "Your contact" else "Your wallet") + ": " + walletLabel(w))
             }
             lookalikeOf(a)?.let { twin ->

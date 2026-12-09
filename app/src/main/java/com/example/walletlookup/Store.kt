@@ -269,6 +269,11 @@ class Store(context: Context) {
         get() = prefs.getFloat("currency_rate", 1f).toDouble()
         set(v) = prefs.edit().putFloat("currency_rate", v.toFloat()).putLong("currency_rate_at", System.currentTimeMillis()).apply()
 
+    /** The phone this data belongs to (its ANDROID_ID for this app): differs after a restore onto another phone. */
+    var deviceId: String?
+        get() = prefs.getString("device_id", null)
+        set(v) = prefs.edit().putString("device_id", v).apply()
+
     /** When [currencyRate] was last fetched (0: never), so it isn't asked for again on every unlock. */
     val currencyRateAt: Long get() = prefs.getLong("currency_rate_at", 0L)
 
@@ -344,7 +349,7 @@ class Store(context: Context) {
             // The same address saved again (another network, or as a contact) keeps the history it shares.
             if (loadAddresses().none { it.address != address && rawAddress(it.address).lowercase() == raw }) {
                 edit.remove("histcache:$raw")
-                hist.all.keys.filter { it.startsWith("loghist:") && it.endsWith(":$raw") }.forEach { edit.remove(it) }
+                hist.all.keys.filter { (it.startsWith("loghist:") || it.startsWith("loghist2:")) && it.endsWith(":$raw") }.forEach { edit.remove(it) }
             }
             edit.apply()
         }
@@ -357,6 +362,11 @@ class Store(context: Context) {
     var etherscanKey: String
         get() = prefs.getString("etherscan_key", "").orEmpty()
         set(v) = prefs.edit().putString("etherscan_key", v).apply()
+
+    /** Optional free TronGrid key: keyless Tron requests are limited hard and get refused when busy. */
+    var tronKey: String
+        get() = prefs.getString("trongrid_key", "").orEmpty()
+        set(v) = prefs.edit().putString("trongrid_key", v).apply()
 
     /** Saved wallets as a JSON backup file. */
     fun exportJson(): String {

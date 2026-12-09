@@ -116,9 +116,12 @@ private fun qrCard(context: Context, name: String?, network: String, raw: String
     }
     y += qrSize + 70f
 
-    // Address on two balanced lines.
+    // Address on as few balanced lines as fit the card (two for most; long Cardano addresses need more).
     val mono = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; textSize = 38f; typeface = Typeface.MONOSPACE; textAlign = Paint.Align.CENTER }
-    val lines = if (raw.length > 24) listOf(raw.substring(0, (raw.length + 1) / 2), raw.substring((raw.length + 1) / 2)) else listOf(raw)
+    val perLine = maxOf(1, (900f / mono.measureText("0")).toInt())
+    val count = if (raw.length > 24) maxOf(2, (raw.length + perLine - 1) / perLine) else 1
+    val size = (raw.length + count - 1) / count
+    val lines = raw.chunked(size)
     lines.forEach { line ->
         c.drawText(line, w / 2f, y, mono)
         y += 52f
@@ -131,7 +134,9 @@ private fun qrCard(context: Context, name: String?, network: String, raw: String
     c.drawText("Batwallet", w / 2f, h - 105f, brand)
 
     val dir = File(context.cacheDir, "share").apply { mkdirs() }
-    val file = File(dir, "wallet-qr.png")
+    // A new name each time: sharing a second card before the first app read its picture can't swap them.
+    dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 3_600_000L }?.forEach { it.delete() }
+    val file = File(dir, "wallet-qr-${System.currentTimeMillis()}.png")
     file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     return file
 }

@@ -350,7 +350,6 @@ No backup for %d days	Без резервной копии уже %d дн.	%d �
 Last backup	Последняя копия	आख़िरी बैकअप
 Set	Указан	सेट है
 API key	API-ключ	API कुंजी
-Optional. A free key from etherscan.io gives complete, instant history on BSC, Polygon, Arbitrum and Base. Without one, free sources are used.	Необязательно. Бесплатный ключ с etherscan.io даёт полную и быструю историю в BSC, Polygon, Arbitrum и Base. Без него используются бесплатные источники.	वैकल्पिक। etherscan.io की मुफ़्त कुंजी से BSC, Polygon, Arbitrum और Base पर पूरा और तुरंत इतिहास मिलता है। इसके बिना मुफ़्त स्रोत इस्तेमाल होते हैं।
 Full crash report copied: paste it into the issue	Полный отчёт о сбое скопирован: вставьте его в issue	पूरी क्रैश रिपोर्ट कॉपी हो गई: इसे issue में पेस्ट करें
 Scam list check failed	Проверка по спискам мошенников не удалась	स्कैम सूची जाँच विफल
 Tether freeze check failed	Проверка заморозки Tether не удалась	Tether फ़्रीज़ जाँच विफल
@@ -420,3 +419,8 @@ System	Система	सिस्टम
 OLED	OLED	OLED
 Dark	Тёмная	डार्क
 Light	Светлая	लाइट
+New payment	Новый платёж	नया भुगतान
+
+Optional. A free key from etherscan.io gives complete, instant history on Ethereum. Its free plan doesn't cover BSC, Polygon, Arbitrum or Base; those use free sources either way.	Необязательно. Бесплатный ключ с etherscan.io даёт полную историю в Ethereum сразу. Бесплатный тариф не покрывает BSC, Polygon, Arbitrum и Base: для них в любом случае используются бесплатные источники.	वैकल्पिक। etherscan.io की मुफ़्त कुंजी से Ethereum पर पूरा इतिहास तुरंत मिलता है। इसका मुफ़्त प्लान BSC, Polygon, Arbitrum और Base को शामिल नहीं करता; उनके लिए हर हाल में मुफ़्त स्रोत इस्तेमाल होते हैं।
+TronGrid API key	Ключ API TronGrid	TronGrid API कुंजी
+Optional. Without a key TronGrid allows little and sometimes refuses, so Tron history and payment details can be late. A free key from trongrid.io lifts that.	Необязательно. Без ключа TronGrid даёт мало запросов и иногда отказывает, поэтому история Tron и детали платежей могут запаздывать. Бесплатный ключ с trongrid.io снимает это ограничение.	वैकल्पिक। बिना कुंजी के TronGrid कम अनुरोध देता है और कभी-कभी मना कर देता है, इसलिए Tron इतिहास और भुगतान विवरण देर से आ सकते हैं। trongrid.io की मुफ़्त कुंजी यह सीमा हटा देती है।

@@ -31,6 +31,12 @@ class BatApp : Application() {
         }
     }
 
+    override fun onCreate() {
+        super.onCreate()
+        // Restored onto a new phone (Google backup or a phone-to-phone transfer): forget the old alert starting balances.
+        runCatching { Alerts.resetIfRestored(this) }
+    }
+
     companion object {
         private const val CRASH_PREFS = "crash"
         private const val KEY = "last"

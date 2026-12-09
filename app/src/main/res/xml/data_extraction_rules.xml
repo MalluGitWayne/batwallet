@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  What Android may copy to Google's backup and to a new phone. Your wallets and settings go along; caches don't
+  (transaction lists, node logs, check times, crash reports): they're fetched again, and old ones only get in the way.
+  The alert starting balances are reset on a new phone by the app itself (Alerts.resetIfRestored).
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="history.xml" />
+        <exclude domain="sharedpref" path="alerts.xml" />
+        <exclude domain="sharedpref" path="crash.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="history.xml" />
+        <exclude domain="sharedpref" path="alerts.xml" />
+        <exclude domain="sharedpref" path="crash.xml" />
+    </device-transfer>
+</data-extraction-rules>
