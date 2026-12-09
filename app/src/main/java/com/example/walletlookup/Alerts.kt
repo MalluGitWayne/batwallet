@@ -52,6 +52,15 @@ import java.util.concurrent.TimeUnit
  *  - instant: [WatchService], a foreground service that checks every 30 seconds
  */
 object Alerts {
+    /**
+     * Batwallet is in front and unlocked, so you're looking at it: a payment found then shows up on Home straight
+     * away and needs no notification. Set by the screen ([MainActivity]); false whenever it isn't in front, also
+     * after the app was closed, so background checks always notify.
+     */
+    @Volatile var appResumed = false
+    @Volatile var appUnlocked = false
+    val appOnScreen: Boolean get() = appResumed && appUnlocked
+
     private const val CHANNEL = "payments"
     const val BIG_CHANNEL = "big_payments"
     const val SUMMARY_CHANNEL = "daily_summary"
@@ -629,6 +638,8 @@ object Alerts {
                     // Muted wallets: refreshed and logged above, never a notification. Nothing left worth showing: no
                     // notification at all (it used to say "0 payments").
                     if (worth.isEmpty() || w.muted || payments.isEmpty()) return@withContext
+                    // You're looking at the app: the payment is already on Home (logged above), no notification.
+                    if (appOnScreen) return@withContext
                     // "Hide balances" keeps the wallet's total off the lock screen too.
                     val balance = if (store.hideBalances) null
                         else store.loadCache(w.address)?.totals?.usd?.let { tr("Balance") + " " + money(it) }

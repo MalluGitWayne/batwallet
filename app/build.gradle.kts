@@ -11,8 +11,8 @@ android {
         applicationId = "com.malluwayne.batwallet"
         minSdk = 28
         targetSdk = 36
-        versionCode = 81
-        versionName = "22.2"
+        versionCode = 82
+        versionName = "22.3"
     }
 
     // Release key: kept outside the project (path and password in ~/.gradle/gradle.properties, never in git).

@@ -274,6 +274,8 @@ class MainActivity : FragmentActivity() {
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
                 onDispose {}
             }
+            // Behind the lock screen nothing is visible, so payments still notify until it's unlocked.
+            LaunchedEffect(locked) { Alerts.appUnlocked = !locked }
             BatTheme(palette, BatType) {
                 // The app stays alive under the lock screen, so unlocking returns to the exact page you were on
                 // (a history, a transaction…) instead of starting again from Home.
@@ -346,10 +348,17 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        Alerts.appResumed = true
         // The app can stay open for days: the update check (at most once a day) also runs on coming back to it.
         lifecycleScope.launch { runCatching { dailyUpdateCheck(applicationContext) } }
         if (locked && !authInProgress) authenticate()
         updateRecentsPreview()
+    }
+
+    override fun onPause() {
+        // Not in front any more (another app, the home screen, Recents, the screen off): payments notify again.
+        Alerts.appResumed = false
+        super.onPause()
     }
 
     /** With the lock on, the Recents card shows no picture of the app (balances), like a banking app. */
