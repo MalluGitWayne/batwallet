@@ -298,6 +298,15 @@ object Alerts {
         return if (from == to) false else if (from < to) hour in from until to else hour >= from || hour < to
     }
 
+    /**
+     * The app lock really locks: switched on, and the phone has a fingerprint or screen lock to unlock it with (without
+     * one the app opens unlocked, so there's nothing to hide behind it).
+     */
+    fun appLockOn(context: Context, store: Store = Store(context)): Boolean =
+        store.lockEnabled && androidx.biometric.BiometricManager.from(context).canAuthenticate(
+            androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK or androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL,
+        ) == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS
+
     /** Extra on the app's intent: the saved wallet to open (from a payment alert). */
     const val EXTRA_OPEN_WALLET = "open_wallet"
 
@@ -321,7 +330,7 @@ object Alerts {
         // With balances hidden or the app lock on, the lock screen shows only that something came in, not the amount
         // or which wallet; unlocking the phone shows the whole notification.
         val store = Store(context)
-        if (store.hideBalances || store.lockEnabled) {
+        if (store.hideBalances || appLockOn(context, store)) {
             n.setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(
                 NotificationCompat.Builder(context, channel)
                     .setSmallIcon(R.drawable.ic_stat_bat)

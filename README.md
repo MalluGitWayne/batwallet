@@ -51,12 +51,17 @@ Made by MalluWayne with Claude.
 - **Follow the money**: tap any address in a transaction to open it
 - **Check a transaction ID** on EVM chains, Tron, Aptos, TON, Bitcoin, Litecoin or Solana: amount, from, to and status
 - **Compare two addresses** character by character
-- **Export history** as CSV, or open it in the blockchain explorer
+- **Export history** as CSV, or open it in the blockchain explorer; export **all wallets' payments** as one CSV
+- **Notes** on transactions ("rent for May"), kept in backups
 
 ### Alerts
 - **Instant** (every 30 s) or **battery saver** (every 15 min, and every 30 s while charging)
 - **Minimum amount** and **big-payment** alerts (louder, longer vibration)
-- **Daily summary** at 9 AM with your total and today's change
+- **Daily summary** at 9 AM: your total, today's change and yesterday's payments in and out
+- **Quiet hours** (alerts arrive silently, big payments still ring) and per-wallet **Silent** or **Muted** alerts
+- Tap an alert to open that wallet; amounts stay off the lock screen when balances are hidden or the app lock is on
+- **Received today** on Home, and a **month-by-month** in/out summary
+- **Home-screen widget** with your total and today's payments
 - Notifications name the wallet (folder · name), never the address
 
 ### Privacy & security

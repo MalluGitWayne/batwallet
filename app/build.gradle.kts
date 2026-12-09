@@ -11,8 +11,8 @@ android {
         applicationId = "com.malluwayne.batwallet"
         minSdk = 28
         targetSdk = 37
-        versionCode = 82
-        versionName = "22.3"
+        versionCode = 83
+        versionName = "22.4"
     }
 
     // Release key: kept outside the project (path and password in ~/.gradle/gradle.properties, never in git).
@@ -57,7 +57,9 @@ android {
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
+    // Kept at 2026.02.01: with 2026.12.00 (material3 1.5) nothing inside a bottom sheet that has been pulled up to full
+    // height responds to taps (tested on the emulator: Settings → Notifications). Try again with a later version.
+    implementation(platform("androidx.compose:compose-bom:2026.02.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")

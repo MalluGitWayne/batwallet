@@ -29,7 +29,7 @@ class TotalWidget : AppWidgetProvider() {
             I18n.lang = store.language
             fiat = store.currency
             fiatRate = store.currencyRate
-            val hidden = store.hideBalances || store.lockEnabled
+            val hidden = store.hideBalances || Alerts.appLockOn(context, store)
             val mine = store.loadAddresses().filter { !it.contact && !it.archived && !it.onExchange }
             val total = mine.mapNotNull { store.loadCache(it.address)?.totals?.usd }.fold(BigDecimal.ZERO, BigDecimal::add)
             val midnight = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()

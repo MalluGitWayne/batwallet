@@ -3387,11 +3387,13 @@ private fun MonthsDialog(store: Store, onDismiss: () -> Unit) {
                         Text(monthName.format(m).replaceFirstChar { it.uppercase() }, fontWeight = FontWeight.SemiBold, translate = false)
                         Row {
                             Text(tr("In") + " ", color = Muted)
-                            Text("+" + hideable(money(t.inUsd)) + " (" + t.inCount + ")", color = UpGreen, translate = false)
+                            Text(if (t.inCount == 0) "—" else "+" + hideable(money(t.inUsd)) + " (" + t.inCount + ")",
+                                color = if (t.inCount == 0) Muted else UpGreen, translate = false)
                         }
                         Row {
                             Text(tr("Out") + " ", color = Muted)
-                            Text("−" + hideable(money(t.outUsd)) + " (" + t.outCount + ")", color = DownRed, translate = false)
+                            Text(if (t.outCount == 0) "—" else "−" + hideable(money(t.outUsd)) + " (" + t.outCount + ")",
+                                color = if (t.outCount == 0) Muted else DownRed, translate = false)
                         }
                     }
                 }
