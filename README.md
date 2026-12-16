@@ -101,14 +101,16 @@ blockchain services (and price feeds) about the addresses you look up.
 
 ## Build
 
-1. Install Android Studio (or the Android SDK) and JDK 21.
+1. Install Android Studio (or the Android SDK) and JDK 21 (the code targets Java 17; any JDK 17 or newer builds it).
 2. Create `local.properties` in this folder with your SDK path, e.g.
    `sdk.dir=C\:\\Users\\YOU\\AppData\\Local\\Android\\Sdk` (Windows) or `sdk.dir=/home/you/Android/Sdk`.
 3. Build: `./gradlew assembleRelease` (Windows: `gradlew.bat assembleRelease`).
    The APK lands in `app/build/outputs/apk/release/`.
    Release builds use R8 (minify + shrink). They are signed with your release key when `BATWALLET_STORE_FILE`
-   (and its password and alias) are set in `~/.gradle/gradle.properties`; without those they fall back to the
-   **debug** key, which can't update an install signed with another key (uninstall first, after exporting a backup).
+   (and its password and alias) are set in `~/.gradle/gradle.properties`; without those the release build stops
+   with an error. To build anyway, add `-PallowDebugSigning=true` (e.g. `gradlew.bat assembleRelease -PallowDebugSigning=true`):
+   the APK is then signed with the **debug** key, which can't update an install signed with another key (uninstall
+   first, after exporting a backup).
    Never commit a signing key: `*.jks` / `*.keystore` are in `.gitignore`.
 
 `applicationId` is `com.malluwayne.batwallet`; the Kotlin package / namespace is still `com.example.walletlookup`.
@@ -133,6 +135,7 @@ blockchain services (and price feeds) about the addresses you look up.
 | `ExchangeUi.kt` | Exchange logos and the exchange card on an address |
 | `Updates.kt`, `SelfUpdate.kt`, `UpdateUi.kt` | Daily update check against GitHub Releases, in-app download and install, "What's new" |
 | `SolanaTokens.kt`, `Loading.kt` | Solana token accounts; loading indicators |
+| `TotalWidget.kt` | Home-screen widget: your total and what came in today (dots when balances are hidden or the app lock is on) |
 | `Share.kt` | Share text + branded QR card image, CSV export |
 | `Scanner.kt` | QR scanner (camera and imported photo), crisp square QR generation |
 | `Logos.kt` | Coin / network logos, in/out colours |
