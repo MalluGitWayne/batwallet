@@ -531,6 +531,9 @@ private fun App(
     // Read again when you come back from Settings, where it is switched.
     val alertsOn = remember(tab, todayDate, recentTx) { store.alertsEnabled }
     var showMonths by remember { mutableStateOf(false) }
+    // Forms that Android reopens after closing the app wait for the first unlock (dialogs are windows above the lock screen).
+    var mayOpen by remember { mutableStateOf(!locked) }
+    LaunchedEffect(locked) { if (!locked) mayOpen = true }
     // Pull-to-refresh on Home (and a payment arriving) bumps this to collect recent transactions again.
     var recentForce by remember { mutableIntStateOf(0) }
     var hideSmall by remember { mutableStateOf(store.hideSmall) }
@@ -553,7 +556,10 @@ private fun App(
 
     /** Open an address on Home. A bare 0x address first asks which network it is on. */
     fun openAddress(a: String) {
-        if (a.isNotEmpty() && detect(a) == AddrType.EVM && netOf(a) == null) pendingEvm = a else address = canonical(a)
+        if (a.isEmpty() || detect(a) != AddrType.EVM || netOf(a) != null) { address = canonical(a); return }
+        // Already saved: its network is known, so there's nothing to ask.
+        val known = saved.filter { rawAddress(it.address).equals(a, ignoreCase = true) }
+        if (known.size == 1) address = known.first().address else pendingEvm = a
     }
     /**
      * Pasted, shared or scanned text: one address opens straight away, several let you pick, and a transaction ID
@@ -568,7 +574,7 @@ private fun App(
             found.size == 1 && maybeTx == null -> openAddress(found[0])
             found.isNotEmpty() -> choices = found
             else -> {
-                val hash = text.split(Regex("[\\s,;]+")).firstOrNull { looksLikeTxHash(it) } ?: return false
+                val hash = txHashIn(text) ?: return false
                 txCheckFor = hash
             }
         }
@@ -1133,6 +1139,7 @@ private fun App(
                         (t.incoming || saved.firstOrNull { it.address == w }?.onExchange != true) && !isCoinDust(t.amount, t.symbol)
                     },
                     onOpenTx = { net, t -> homeTx = net to t },
+                    mayOpen = mayOpen,
                     onClearRecent = { store.clearRecent(); recent = emptyList() },
                 )
                 1, 2 -> WalletsTab(
@@ -1149,6 +1156,7 @@ private fun App(
                     cache = cache,
                     syncing = syncing,
                     failed = failed,
+                    mayOpen = mayOpen,
                     onRefreshAll = { syncAll() },
                     onPick = { address = it.address; trail = emptyList(); fromWallets = true; tab = TAB_HOME },
                     onHistory = { historyFor = it.address },
@@ -1212,7 +1220,7 @@ private fun App(
                         updateSaved(saved.map {
                             if (it.group == old) it.copy(group = new, platform = if (it.platform == old) new else it.platform) else it
                         })
-                        groupOrder = groupOrder.map { if (it == old) new else it }; store.groupOrder = groupOrder
+                        groupOrder = groupOrder.map { if (it == old) new else it }.distinct(); store.groupOrder = groupOrder
                         store.collapsedGroups = store.collapsedGroups.map { if (it == old) new else it }.toSet()
                     },
                     onDelete = { item ->

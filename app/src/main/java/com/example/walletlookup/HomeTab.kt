@@ -30,13 +30,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -113,6 +111,8 @@ internal fun HomeTab(
     platform: Platform?,
     recentTx: List<Triple<String, String, Transfer>>,
     onOpenTx: (String, Transfer) -> Unit,
+    /** False until the app was unlocked: a form reopened by Android mustn't open above the lock screen. */
+    mayOpen: Boolean = true,
 ) {
     val context = LocalContext.current
     // A newer version found by the daily check (or in Settings), shown as one small line under the total.
@@ -123,10 +123,9 @@ internal fun HomeTab(
     val type = remember(address) { lookupType(address) }
     val typo = remember(address) { mistyped(address) }
     val twin = remember(address, saved) { lookalike(address, saved) }
-    var showSave by remember { mutableStateOf(false) }
-    // Another address opened (shared from Telegram, say) while Save was open: close it, or saving would act on the
+    // Another address opened (shared from Telegram, say) while Save was open: it closes, or saving would act on the
     // new address with the old one's fields (and could replace a different wallet).
-    LaunchedEffect(address) { showSave = false }
+    var showSave by rememberSaveable(address) { mutableStateOf(false) }
     var showRecent by remember { mutableStateOf(false) }
 
     // On the overview the total card's sweeping light is the one updating sign, so the pull's dots only fill while
@@ -299,9 +298,9 @@ internal fun HomeTab(
             }
         }
     }
-    if (showSave) {
+    if (showSave && mayOpen) {
         WalletDialog(
-            title = if (savedWallet == null) "Save wallet" else "Edit wallet",
+            title = if (savedWallet == null) "Save wallet" else if (savedWallet.contact) "Edit contact" else "Edit wallet",
             initial = savedWallet ?: SavedAddress("", address),
             addressEditable = false,
             groups = groups,
@@ -513,11 +512,8 @@ internal fun MonthsDialog(store: Store, onDismiss: () -> Unit) {
         }
     }
     val monthName = java.time.format.DateTimeFormatter.ofPattern("LLLL yyyy", java.util.Locale.forLanguageTag(I18n.lang))
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Payments by month") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    BatSheet("Payments by month", onDismiss) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.m)) {
                 rows.forEach { (m, t) ->
                     Column {
                         Text(monthName.format(m).replaceFirstChar { it.uppercase() }, fontWeight = FontWeight.SemiBold, translate = false)
@@ -537,8 +533,6 @@ internal fun MonthsDialog(store: Store, onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 Text("From the payments Batwallet logged for your wallets (not contacts or exchanges' own wallets).",
                     style = MaterialTheme.typography.bodySmall, color = Muted)
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
+        }
+    }
 }

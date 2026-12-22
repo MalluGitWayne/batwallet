@@ -27,13 +27,11 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,6 +40,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -52,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -103,10 +103,16 @@ internal fun WalletsTab(
     onArchive: (addresses: List<String>, archive: Boolean) -> Unit,
     onBulkFolder: (addresses: List<String>, folder: String) -> Unit,
     onBulkDelete: (addresses: List<String>) -> Unit,
+    /** False until the app was unlocked: a form reopened by Android mustn't open above the lock screen. */
+    mayOpen: Boolean = true,
 ) {
     val context = LocalContext.current
-    var adding by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<SavedAddress?>(null) }
+    val clipboard = LocalClipboardManager.current
+    // The address a new wallet starts with (null: not adding one).
+    var adding by rememberSaveable { mutableStateOf<String?>(null) }
+    /** Opens the form with the address you just copied already in it. */
+    fun add() { adding = addressToAdd(clipboard.getText()?.text.orEmpty(), saved) }
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<SavedAddress?>(null) }
     var collapsed by remember { mutableStateOf(collapsedInit) }
     val showContacts = subPage == 1
@@ -209,7 +215,7 @@ internal fun WalletsTab(
                         Text(if (showContacts) "Contacts" else "Total", style = MaterialTheme.typography.bodyMedium, color = Muted)
                         Text(hideable(money(pageTotal)), style = MaterialTheme.typography.headlineMedium, translate = false)
                     }
-                    IconAction(R.drawable.ic_plus, if (showContacts) "Add contact" else "Add wallet", { adding = true }, tint = MaterialTheme.colorScheme.primary)
+                    IconAction(R.drawable.ic_plus, if (showContacts) "Add contact" else "Add wallet", ::add, tint = MaterialTheme.colorScheme.primary)
                     Box {
                         IconAction(R.drawable.ic_ellipsis, "More", { moreMenu = true })
                         BatMenu(moreMenu, { moreMenu = false }) {
@@ -282,7 +288,7 @@ internal fun WalletsTab(
                                     else if (p == 1) "No contacts yet." else "No saved wallets yet.",
                                     style = MaterialTheme.typography.bodyMedium, color = Muted,
                                 )
-                                if (none) PrimaryButton(if (p == 1) "Add contact" else "Add wallet", { adding = true },
+                                if (none) PrimaryButton(if (p == 1) "Add contact" else "Add wallet", ::add,
                                     Modifier.padding(top = Space.m), icon = R.drawable.ic_plus)
                             }
                         }
@@ -365,7 +371,7 @@ internal fun WalletsTab(
                                     onHistory = onHistory,
                                     onReceive = onReceive,
                                     onShare = { shareWallet(context, it.name, it.address) },
-                                    onEdit = { editing = it },
+                                    onEdit = { editing = it.address },
                                     onDelete = { deleting = it },
                                     onPin = onPin,
                                     holdDrag = if (canDrag) { onHold -> Modifier.reorderable(drag, item.address, peers, swapRow, onHold) } else null,
@@ -386,76 +392,50 @@ internal fun WalletsTab(
 
     if (movingSelected) {
         var folder by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { movingSelected = false },
-            title = { Text("Move to folder") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = folder, onValueChange = { folder = it }, singleLine = true, label = { Text("Folder name") })
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                        (groups + listOf("Binance", "Bybit", "OKX", "Trust Wallet")).distinct().forEach { g ->
-                            FilterChip(selected = folder == g, onClick = { folder = g }, label = { Text(g, translate = false) })
-                        }
-                        FilterChip(selected = false, onClick = { folder = "" }, label = { Text("No folder") })
-                    }
+        BatSheet("Move to folder", { movingSelected = false }, typed = folder.isNotBlank(),
+            primary = if (folder.isBlank()) "Move out of folder" else "Move",
+            onPrimary = { onBulkFolder(selected.toList(), folder.trim()); selected = emptySet(); movingSelected = false },
+        ) {
+            OutlinedTextField(value = folder, onValueChange = { folder = it.take(MAX_FOLDER) }, singleLine = true, label = { Text("Folder name") },
+                keyboardOptions = NameKeys, modifier = Modifier.fillMaxWidth())
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                (groups + listOf("Binance", "Bybit", "OKX", "Trust Wallet")).distinct().forEach { g ->
+                    FilterChip(selected = folder == g, onClick = { folder = if (folder == g) "" else g }, label = { Text(g, translate = false) })
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { onBulkFolder(selected.toList(), folder.trim()); selected = emptySet(); movingSelected = false }) { Text("Move") }
-            },
-            dismissButton = { TextButton(onClick = { movingSelected = false }) { Text("Cancel") } },
-        )
+            }
+        }
     }
-    if (deletingSelected) {
-        AlertDialog(
-            onDismissRequest = { deletingSelected = false },
-            title = { Text(tr("Delete") + " ${selected.size}?") },
-            text = { Text("This only removes them from this app.") },
-            confirmButton = {
-                TextButton(onClick = { onBulkDelete(selected.toList()); selected = emptySet(); deletingSelected = false }) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { deletingSelected = false }) { Text("Cancel") } },
-        )
+    if (deletingSelected) ConfirmDelete(tr("Delete") + " ${selected.size}?", "This only removes them from this app.", { deletingSelected = false }) {
+        onBulkDelete(selected.toList()); selected = emptySet(); deletingSelected = false
     }
 
-    if (adding) {
-        WalletDialog(if (showContacts) "Add contact" else "Add wallet", SavedAddress("", "", contact = showContacts),
+    if (mayOpen) adding?.let { start ->
+        WalletDialog(if (showContacts) "Add contact" else "Add wallet", SavedAddress("", start, contact = showContacts),
             addressEditable = true, groups = groups, existing = saved,
-            onDismiss = { adding = false }) { onSave(it); adding = false }
+            onDismiss = { adding = null }) { onSave(it); adding = null }
     }
-    editing?.let { item ->
-        WalletDialog("Edit wallet", item, addressEditable = false, groups = groups, existing = saved,
+    if (mayOpen) saved.firstOrNull { it.address == editing }?.let { item ->
+        WalletDialog(if (item.contact) "Edit contact" else "Edit wallet", item, addressEditable = false, groups = groups, existing = saved,
             onDismiss = { editing = null }) { onEdit(item, it); editing = null }
     }
     renaming?.let { old ->
         var text by remember(old) { mutableStateOf(old) }
-        AlertDialog(
-            onDismissRequest = { renaming = null },
-            title = { Text("Rename folder") },
-            text = { OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, label = { Text("Folder name") }) },
-            confirmButton = {
-                TextButton(onClick = {
-                    val new = text.trim()
-                    onRenameGroup(old, new)
-                    // A folded folder stays folded under its new name.
-                    collapsed = collapsed.map { if (it == old) new else it }.toSet()
-                    renaming = null
-                },
-                    enabled = text.isNotBlank() && text.trim() != old) { Text("Save") }
+        BatSheet("Rename folder", { renaming = null }, typed = text != old, primary = "Save",
+            enabled = text.isNotBlank() && text.trim() != old,
+            onPrimary = {
+                val new = text.trim()
+                onRenameGroup(old, new)
+                // A folded folder stays folded under its new name.
+                collapsed = collapsed.map { if (it == old) new else it }.toSet()
+                renaming = null
             },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } },
-        )
+        ) {
+            OutlinedTextField(value = text, onValueChange = { text = it.take(MAX_FOLDER) }, singleLine = true, label = { Text("Folder name") },
+                keyboardOptions = NameKeys, modifier = Modifier.fillMaxWidth().autoFocus())
+        }
     }
     deleting?.let { item ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("Delete \"${item.name}\"?") },
-            text = { Text("This only removes it from this app.") },
-            confirmButton = { TextButton(onClick = { onDelete(item); deleting = null }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
-        )
+        ConfirmDelete(tr("Delete \"%s\"?").replace("%s", item.name), "This only removes it from this app.", { deleting = null }) { onDelete(item); deleting = null }
     }
 }
 

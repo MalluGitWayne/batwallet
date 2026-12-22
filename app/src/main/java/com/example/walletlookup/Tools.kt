@@ -1,7 +1,7 @@
 package com.example.walletlookup
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,12 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,30 +43,21 @@ fun AddressChooser(
     txAlternative: String? = null,
     onCheckTx: (String) -> Unit = {},
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (found.size == 1) "Address found" else "Addresses found") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                found.forEach { a ->
-                    Column(
-                        Modifier.fillMaxWidth().clip(Radius.m).clickable(role = Role.Button) { onPick(a) }.padding(Space.s),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            NetworkIcon(labelOf(a), 24.dp)
-                            Spacer(Modifier.width(Space.s))
-                            Text(labelOf(a), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                        }
-                        Text(rawAddress(a), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
-                    }
+    BatSheet(if (found.size == 1) "Address found" else "Addresses found", onDismiss,
+        secondary = if (txAlternative != null) "Check as transaction ID" else null, onSecondary = { txAlternative?.let(onCheckTx) },
+    ) {
+        found.forEach { a ->
+            Column(Modifier.fillMaxWidth().clip(Radius.m).background(MaterialTheme.colorScheme.surfaceVariant)
+                .clickable(role = Role.Button) { onPick(a) }.padding(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NetworkIcon(labelOf(a), 24.dp)
+                    Spacer(Modifier.width(Space.s))
+                    Text(labelOf(a), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                 }
+                Text(rawAddress(a), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), translate = false)
             }
-        },
-        confirmButton = {
-            txAlternative?.let { h -> TextButton(onClick = { onCheckTx(h) }) { Text("Check as transaction ID") } }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+        }
+    }
 }
 
 /** Paste a transaction ID; the app finds its network and shows what moved and whether it went through. */
@@ -78,7 +65,7 @@ fun AddressChooser(
 fun TxCheckDialog(initial: String = "", onFound: (TxInfo) -> Unit, onDismiss: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    var hash by remember { mutableStateOf(initial) }
+    var hash by remember { mutableStateOf(initial.ifEmpty { clipboard.getText()?.text?.let(::txHashIn).orEmpty() }) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     // Some networks couldn't be asked (offline, busy service): the answer isn't "not found", so offer Retry.
@@ -110,38 +97,39 @@ fun TxCheckDialog(initial: String = "", onFound: (TxInfo) -> Unit, onDismiss: ()
             }
         }
     }
-    // Opened with an ID already filled in (shared, pasted or "Check as transaction ID"): search straight away.
-    LaunchedEffect(Unit) { if (looksLikeTxHash(initial)) check() }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Check transaction") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = hash, onValueChange = { hash = it.trim(); error = null; unreachable = false; job?.cancel(); busy = false },
-                    singleLine = true,
-                    label = { Text("Transaction ID") },
-                    trailingIcon = {
-                        IconAction(R.drawable.ic_clipboard_paste, "Paste", {
-                            clipboard.getText()?.text?.trim()?.let { hash = it; error = null; unreachable = false; job?.cancel(); busy = false }
-                        }, tint = MaterialTheme.colorScheme.primary)
-                    },
-                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                )
-                if (busy) Row(verticalAlignment = Alignment.CenterVertically) {
-                    BatSpinner(size = 16.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text("Searching…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { check() }, enabled = looksLikeTxHash(hash) && !busy) { Text(if (unreachable) "Retry" else "Check") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
+    // Opened with an ID already filled in (shared, pasted, or just copied): search straight away.
+    LaunchedEffect(Unit) { if (looksLikeTxHash(hash)) check() }
+    fun edit(text: String) { hash = text.trim().take(MAX_ADDRESS); error = null; unreachable = false; job?.cancel(); busy = false }
+    BatSheet("Check transaction", onDismiss, typed = hash.isNotEmpty(),
+        primary = if (unreachable) "Retry" else "Check", onPrimary = { check() }, enabled = looksLikeTxHash(hash) && !busy) {
+        OutlinedTextField(
+            value = hash, onValueChange = { edit(txHashIn(it) ?: it) }, modifier = Modifier.fillMaxWidth(), maxLines = 3, keyboardOptions = CodeKeys,
+            label = { Text("Transaction ID") },
+            trailingIcon = {
+                IconAction(R.drawable.ic_clipboard_paste, "Paste", {
+                    clipboard.getText()?.text?.let { edit(txHashIn(it) ?: it); if (looksLikeTxHash(hash)) check() }
+                }, tint = MaterialTheme.colorScheme.primary)
+            },
+            isError = error != null,
+            supportingText = {
+                Text(error ?: if (hash.isEmpty()) "Paste the ID, or a link to the transaction" else if (!looksLikeTxHash(hash)) "This isn't a transaction ID" else "")
+            },
+            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+        )
+        if (busy) Row(verticalAlignment = Alignment.CenterVertically) {
+            BatSpinner(size = 16.dp)
+            Spacer(Modifier.width(10.dp))
+            Text("Searching…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
+
+/** The transaction ID in a copied message or block-explorer link, null when there is none. */
+internal fun txHashIn(text: String): String? = text.split(Regex("[^A-Za-z0-9]+")).firstOrNull { looksLikeTxHash(it) }
+
+/** What was pasted as one address: found inside a whole message when it holds exactly one, else the text itself. */
+internal fun oneAddress(text: String): String =
+    extractAddresses(text).singleOrNull()?.let(::rawAddress) ?: if (detect(cleanAddress(text)) != null) cleanAddress(text) else text.trim().take(MAX_NOTE)
 
 /**
  * Before sending: paste the address you're about to pay and get a quick verdict — who it is (your wallet or contact,
@@ -151,7 +139,8 @@ fun TxCheckDialog(initial: String = "", onFound: (TxInfo) -> Unit, onDismiss: ()
 fun SendCheckDialog(onOpen: (String) -> Unit, onDismiss: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    var input by remember { mutableStateOf(clipboard.getText()?.text?.trim().orEmpty()) }
+    // The address you just copied, ready to check; anything else that was copied stays out.
+    var input by remember { mutableStateOf(clipboard.getText()?.text?.let(::oneAddress)?.takeIf { detect(cleanAddress(it)) != null }.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     var lines by remember { mutableStateOf<List<Pair<Level, String>>?>(null) }
     // Part of the check couldn't run (each such line says why): offer Retry.
@@ -163,7 +152,10 @@ fun SendCheckDialog(onOpen: (String) -> Unit, onDismiss: () -> Unit) {
         job?.cancel()
         busy = false
         incomplete = false
-        if (type == null) { lines = listOf(Level.BAD to tr("Not a supported address")); return }
+        if (type == null) {
+            lines = listOf(Level.BAD to tr(if (extractAddresses(input).size > 1) "Several addresses found. Paste only the one you'll send to." else "Not a supported address"))
+            return
+        }
         // Its checksum doesn't match: nothing else matters, money sent there is lost.
         if (mistyped(a)) { lines = listOf(Level.BAD to tr("This address has a typo") + " · " + tr("don't send"), Level.INFO to tr(TYPO_HELP)); return }
         busy = true
@@ -230,51 +222,43 @@ fun SendCheckDialog(onOpen: (String) -> Unit, onDismiss: () -> Unit) {
         }
     }
     LaunchedEffect(Unit) { if (detect(cleanAddress(input)) != null) check() }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Check before sending") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = input, onValueChange = { input = it.trim(); lines = null; incomplete = false; job?.cancel(); busy = false },
-                    singleLine = true,
-                    label = { Text("Address you'll send to") },
-                    trailingIcon = {
-                        IconAction(R.drawable.ic_clipboard_paste, "Paste", {
-                            clipboard.getText()?.text?.trim()?.let { input = it; lines = null; check() }
-                        }, tint = MaterialTheme.colorScheme.primary)
-                    },
-                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                )
-                if (busy) Row(verticalAlignment = Alignment.CenterVertically) {
-                    BatSpinner(size = 16.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text("Checking…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                // Anything dangerous first, in the same solid red banner as on the address's own page.
-                val bad = lines.orEmpty().filter { it.first == Level.BAD }.map { it.second }
-                if (bad.isNotEmpty()) {
-                    if (detect(cleanAddress(input)) == null) Text(bad.first(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, translate = false)
-                    else Notice(Tone.Danger, "Don't send money here", bad.joinToString("\n") { it.removeSuffix(" · " + tr("don't send")) })
-                }
-                lines?.filter { it.first != Level.BAD }?.forEach { (level, text) ->
-                    Row {
-                        BatIcon(levelIcon(level), tint = levelColor(level))
-                        Spacer(Modifier.width(Space.s))
-                        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, translate = false)
-                    }
-                }
+    val valid = detect(cleanAddress(input)) != null
+    val done = lines != null && valid
+    BatSheet("Check before sending", onDismiss, typed = input.isNotEmpty() && lines == null,
+        primary = if (done) "Open" else "Check", onPrimary = { if (done) onOpen(cleanAddress(input)) else check() },
+        enabled = !busy && input.isNotBlank(),
+        secondary = if (done && incomplete) "Retry" else null, onSecondary = { if (!busy) check() },
+    ) {
+        OutlinedTextField(
+            value = input, onValueChange = { input = oneAddress(it); lines = null; incomplete = false; job?.cancel(); busy = false },
+            label = { Text("Address you'll send to") }, modifier = Modifier.fillMaxWidth(), maxLines = 3, keyboardOptions = CodeKeys,
+            isError = lines != null && !valid,
+            trailingIcon = {
+                IconAction(R.drawable.ic_clipboard_paste, "Paste", {
+                    clipboard.getText()?.text?.let { input = oneAddress(it); lines = null; check() }
+                }, tint = MaterialTheme.colorScheme.primary)
+            },
+            supportingText = {
+                Text(if (lines != null && !valid) lines.orEmpty().first().second else if (input.isEmpty()) tr("Paste the address you were given") else "", translate = false)
+            },
+            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+        )
+        if (busy) Row(verticalAlignment = Alignment.CenterVertically) {
+            BatSpinner(size = 16.dp)
+            Spacer(Modifier.width(10.dp))
+            Text("Checking…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        // Anything dangerous first, in the same solid red banner as on the address's own page.
+        val bad = lines.orEmpty().filter { it.first == Level.BAD }.map { it.second }
+        if (valid && bad.isNotEmpty()) Notice(Tone.Danger, "Don't send money here", bad.joinToString("\n") { it.removeSuffix(" · " + tr("don't send")) })
+        lines?.filter { it.first != Level.BAD }?.forEach { (level, text) ->
+            Row {
+                BatIcon(levelIcon(level), tint = levelColor(level))
+                Spacer(Modifier.width(Space.s))
+                Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, translate = false)
             }
-        },
-        confirmButton = {
-            if (lines != null && detect(cleanAddress(input)) != null) Row {
-                if (incomplete) TextButton(onClick = { check() }, enabled = !busy) { Text("Retry") }
-                TextButton(onClick = { onOpen(cleanAddress(input)) }) { Text("Open") }
-            }
-            else TextButton(onClick = { check() }, enabled = !busy && input.isNotBlank()) { Text("Check") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
+        }
+    }
 }
 
 /** What to do about a [mistyped] address. */
@@ -288,24 +272,18 @@ fun CompareDialog(onDismiss: () -> Unit) {
     var b by remember { mutableStateOf("") }
     val x = rawAddress(cleanAddress(a))
     val y = rawAddress(cleanAddress(b))
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Compare addresses") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(true, false).forEach { first ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = if (first) a else b, onValueChange = { if (first) a = it else b = it }, singleLine = true,
-                            label = { Text(if (first) "First" else "Second") }, modifier = Modifier.weight(1f),
-                            trailingIcon = {
-                                IconAction(R.drawable.ic_clipboard_paste, "Paste", { clipboard.getText()?.text?.let { if (first) a = it else b = it } },
-                                    tint = MaterialTheme.colorScheme.primary)
-                            },
-                            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        )
-                    }
-                }
+    BatSheet("Compare addresses", onDismiss, typed = a.isNotEmpty() || b.isNotEmpty()) {
+        listOf(true, false).forEach { first ->
+            OutlinedTextField(
+                value = if (first) a else b, onValueChange = { v -> oneAddress(v).let { if (first) a = it else b = it } }, maxLines = 3,
+                label = { Text(if (first) "First" else "Second") }, modifier = Modifier.fillMaxWidth(), keyboardOptions = CodeKeys,
+                trailingIcon = {
+                    IconAction(R.drawable.ic_clipboard_paste, "Paste", { clipboard.getText()?.text?.let(::oneAddress)?.let { if (first) a = it else b = it } },
+                        tint = MaterialTheme.colorScheme.primary)
+                },
+                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+            )
+        }
                 if (x.isNotEmpty() && y.isNotEmpty()) {
                     val caseless = ignoresCase(x) && ignoresCase(y)
                     val same = x.equals(y, ignoreCase = caseless)
@@ -332,10 +310,7 @@ fun CompareDialog(onDismiss: () -> Unit) {
                         }
                     }
                 }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
+    }
 }
 
 /**

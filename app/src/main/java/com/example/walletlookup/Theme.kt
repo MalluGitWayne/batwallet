@@ -196,19 +196,20 @@ fun BatIcon(@DrawableRes id: Int, label: String? = null, modifier: Modifier = Mo
 /** The screen's one main button: solid gold. */
 @Composable
 fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, @DrawableRes icon: Int? = null,
-    onLongClick: (() -> Unit)? = null) {
+    onLongClick: (() -> Unit)? = null, enabled: Boolean = true) {
+    val ink = if (enabled) OnGold else Muted
     Row(
-        modifier.heightIn(min = 52.dp).clip(Radius.m).background(Gold)
-            .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick,
+        modifier.heightIn(min = 52.dp).clip(Radius.m).background(if (enabled) Gold else MaterialTheme.colorScheme.surfaceVariant)
+            .combinedClickable(enabled = enabled, role = Role.Button, onClick = onClick, onLongClick = onLongClick,
                 onLongClickLabel = if (onLongClick != null) tr("More") else null)
             .padding(horizontal = Space.m, vertical = Space.s),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            BatIcon(icon, tint = OnGold)
+            BatIcon(icon, tint = ink)
             Spacer(Modifier.width(Space.s))
         }
-        Text(text, color = OnGold, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Text(text, color = ink, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
     }
 }
 
