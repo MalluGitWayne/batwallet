@@ -250,7 +250,7 @@ fun SendCheckDialog(onOpen: (String) -> Unit, onDismiss: () -> Unit) {
                 lines?.forEach { (level, text) ->
                     val color = when (level) {
                         Level.BAD -> MaterialTheme.colorScheme.error
-                        Level.WARN -> androidx.compose.ui.graphics.Color(0xFFE0A100)
+                        Level.WARN -> Caution
                         Level.GOOD -> InGreen
                         Level.INFO -> MaterialTheme.colorScheme.onSurfaceVariant
                     }

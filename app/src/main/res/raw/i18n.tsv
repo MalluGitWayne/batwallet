@@ -462,3 +462,7 @@ Its built-in check doesn't match, so a character is wrong or missing. Copy it ag
 Payment alerts are off, so new payments aren't counted here.	Уведомления о платежах выключены, поэтому новые платежи здесь не учитываются.	भुगतान अलर्ट बंद हैं, इसलिए नए भुगतान यहाँ नहीं गिने जाते।
 Without a password anyone with the file can read it, and your API keys are left out.	Без пароля файл сможет прочитать любой, а API-ключи в него не попадут.	पासवर्ड के बिना फ़ाइल कोई भी पढ़ सकता है, और आपकी API कुंजियाँ शामिल नहीं होंगी।
 QR code	QR-код	QR कोड
+Back	Назад	वापस
+Don't send money here	Не отправляйте сюда деньги	यहाँ पैसे न भेजें
+Hide or show amounts	Скрыть или показать суммы	राशि छिपाएँ या दिखाएँ
+USDT frozen by Tether	USDT заморожены Tether	Tether ने USDT फ़्रीज़ किया है

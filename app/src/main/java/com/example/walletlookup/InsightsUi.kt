@@ -1,14 +1,9 @@
 package com.example.walletlookup
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,24 +11,24 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Icon
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,15 +39,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.math.BigDecimal
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import java.math.BigDecimal
 
 private fun short(a: String) = if (a.length > 16) a.take(8) + "…" + a.takeLast(6) else a
 
@@ -105,30 +103,27 @@ fun SafetyCard(
         failures.isNotEmpty() -> "Some checks didn't run"
         else -> "No red flags found"
     }
-    val red = MaterialTheme.colorScheme.error
-    val amber = Color(0xFFE0A100)
-    val grey = MaterialTheme.colorScheme.onSurfaceVariant
-    // One colour and symbol per state: red = don't send, amber = never used, green = clean, grey = yours / checking.
+    // One look per state: solid red = don't send, orange = caution, green mark = clean, grey = checking or incomplete.
     val notActivated = !danger && savedWallet == null && unused
     val partial = !danger && savedWallet == null && !notActivated && incomplete
-    val (tint, symbol, title) = when {
-        danger -> Triple(red, "!", verdict)
-        notActivated -> Triple(amber, "!", tr("Not activated yet"))
+    val unknown = R.drawable.ic_circle_question_mark
+    val (tone, icon, title) = when {
+        danger -> Triple(Tone.Danger, R.drawable.ic_octagon_x, "Don't send money here")
+        notActivated -> Triple(Tone.Caution, R.drawable.ic_triangle_alert, "Not activated yet")
         // Your own wallet or contact: green once the checks found nothing wrong (grey while checking).
-        savedWallet != null -> if (safety != null && safety.level != Level.BAD) Triple(InGreen, "✓", verdict)
-            else Triple(grey, "✓", verdict)
+        savedWallet != null -> Triple(if (safety != null && safety.level != Level.BAD) Tone.Good else Tone.Neutral,
+            if (safety != null) R.drawable.ic_shield_check else unknown, verdict)
         // Grey, not green: a network didn't answer, so the all-clear would only cover part of the address.
-        partial -> Triple(grey, "?", tr("Couldn't fully check"))
-        safety == null && error != null -> Triple(grey, "?", verdict)
-        safety == null -> Triple(grey, "…", verdict)
-        safety.level == Level.WARN -> Triple(amber, "!", verdict)
+        partial -> Triple(Tone.Neutral, unknown, "Couldn't fully check")
+        safety == null -> Triple(Tone.Neutral, unknown, verdict)
+        safety.level == Level.WARN -> Triple(Tone.Caution, R.drawable.ic_triangle_alert, verdict)
         // Grey too when part of the check couldn't run: "no red flags" would only cover what did.
-        failures.isNotEmpty() -> Triple(grey, "?", verdict)
-        else -> Triple(InGreen, "✓", verdict)
+        failures.isNotEmpty() -> Triple(Tone.Neutral, unknown, verdict)
+        else -> Triple(Tone.Good, R.drawable.ic_shield_check, verdict)
     }
     val subtitle = when {
-        twin != null -> "Different address made to look like yours. Don't send money to it."
-        danger -> "Reported as a scam or compromised. Don't send money to this address."
+        twin != null -> tr(verdict) + ". " + tr("Different address made to look like yours. Don't send money to it.")
+        badCheck != null -> tr(verdict) + ". " + tr(badCheck.detail) // the reason itself: a scam report, a freeze…
         notActivated -> "This address has never received or sent anything. Double-check it before sending money."
         else -> platform?.let { tr("Platform:") + " " + it.display }
     }
@@ -138,68 +133,39 @@ fun SafetyCard(
         if (incomplete) add("Some networks didn't answer" to unanswered.joinToString(", "))
         failures.forEach { add(it.title to it.detail) }
     }
-    Card(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(enabled = safety != null) { open = !open },
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = tint.copy(alpha = 0.13f)),
+    val busy = loading && safety == null && !notActivated && !partial && !danger
+    val expandable = safety != null && shown.isNotEmpty()
+    Notice(
+        tone, title, subtitle ?: "Checking…".takeIf { busy && savedWallet != null }, icon,
+        // The not-activated caution shows straight away; it doesn't wait for the safety check.
+        busy = busy,
+        onClick = if (expandable) ({ open = !open }) else null,
+        onClickLabel = tr(if (open) "Less" else "Details"),
     ) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(36.dp).background(tint.copy(alpha = 0.22f), CircleShape), contentAlignment = Alignment.Center) {
-                    // The not-activated "!" shows straight away; it doesn't wait for the safety check.
-                    if (loading && safety == null && !notActivated && !partial) BatSpinner(size = 16.dp, color = tint)
-                    else Text(symbol, color = tint, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                }
+        val ink = LocalContentColor.current
+        val soft = if (danger) ink else Muted
+        // Anything to worry about is always listed; the passed checks wait under Details.
+        // What the banner itself already says isn't repeated under it.
+        val said = if (twin == null) badCheck else null
+        shown.filter { it !== said && it.title != title && (open || it.level == Level.BAD || it.level == Level.WARN) }.forEach { c ->
+            Row(Modifier.padding(top = 12.dp)) {
+                BatIcon(levelIcon(c.level), size = 20.dp, tint = if (danger) ink else levelColor(c.level),
+                    modifier = Modifier.padding(horizontal = if (danger) Space.xs else 2.dp)) // in line with the icon above
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-                        color = if (danger) red else MaterialTheme.colorScheme.onSurface)
-                    subtitle?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall,
-                            color = if (danger) red else grey, modifier = Modifier.padding(top = 2.dp))
-                    }
-                }
-                if (safety != null && shown.isNotEmpty()) {
-                    Text(if (open) "Less" else "Details", style = MaterialTheme.typography.labelMedium,
-                        color = grey, modifier = Modifier.padding(start = 8.dp))
+                    Text(c.title, style = MaterialTheme.typography.titleSmall)
+                    if (open) Text(c.detail, style = MaterialTheme.typography.bodySmall, color = soft)
                 }
             }
-            if (shown.isNotEmpty()) {
-                if (!open) {
-                    // The individual checks as small pills.
-                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-                    androidx.compose.foundation.layout.FlowRow(
-                        Modifier.padding(top = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        shown.forEach { c ->
-                            // Each flag in its level's colour: green clean, amber caution, red danger, grey information.
-                            val tone = levelColor(c.level)
-                            Text(
-                                "${icon(c.level)}  ${tr(c.title)}",
-                                style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
-                                color = tone,
-                                modifier = Modifier.clip(RoundedCornerShape(50))
-                                    .background(tone.copy(alpha = 0.16f))
-                                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                            )
-                        }
-                    }
-                } else {
-                    shown.forEach { c ->
-                        Column(Modifier.padding(top = 10.dp)) {
-                            Text("${icon(c.level)}  ${tr(c.title)}", style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold, color = levelColor(c.level))
-                            Text(c.detail, style = MaterialTheme.typography.labelSmall, color = grey)
-                        }
-                    }
-                    Text("A clean result isn't a guarantee. Only send to people you trust.",
-                        style = MaterialTheme.typography.labelSmall, color = grey,
-                        modifier = Modifier.padding(top = 10.dp))
-                }
-            }
-            if (problems.isNotEmpty()) SafetyProblems(problems, retrying, onRetry)
+        }
+        if (open && shown.isNotEmpty()) Text("A clean result isn't a guarantee. Only send to people you trust.",
+            style = MaterialTheme.typography.bodySmall, color = soft, modifier = Modifier.padding(top = 12.dp))
+        if (problems.isNotEmpty()) SafetyProblems(problems, retrying, onRetry)
+        if (expandable) Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (open) "Less" else "Details", style = MaterialTheme.typography.titleSmall,
+                color = if (danger) ink else MaterialTheme.colorScheme.primary)
+            BatIcon(R.drawable.ic_chevron_down, size = 18.dp, tint = if (danger) ink else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = Space.xs).rotate(if (open) 180f else 0f))
         }
     }
 }
@@ -208,28 +174,26 @@ fun SafetyCard(
 @Composable
 private fun SafetyProblems(problems: List<Pair<String, String>>, retrying: Boolean, onRetry: (() -> Unit)?) {
     Column(
-        Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.padding(top = 12.dp).fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Space.s),
     ) {
+        val ink = LocalContentColor.current
         problems.forEach { (what, why) ->
-            Column {
-                Text("✕  " + tr(what), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                Text(tr(why), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 20.dp))
+            Column(Modifier.semantics(mergeDescendants = true) {}) {
+                Text(what, style = MaterialTheme.typography.titleSmall)
+                Text(why, style = MaterialTheme.typography.bodySmall, color = ink.copy(alpha = 0.8f))
             }
         }
         if (onRetry != null) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.heightIn(min = TapSize), verticalAlignment = Alignment.CenterVertically) {
                 if (retrying) {
-                    BatSpinner(size = 16.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Checking again…", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    BatSpinner(size = 16.dp, color = ink)
+                    Spacer(Modifier.width(Space.s))
+                    Text("Checking again…", style = MaterialTheme.typography.bodyMedium)
                 } else {
-                    OutlinedButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
-                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
+                    OutlinedButton(onClick = onRetry, colors = ButtonDefaults.outlinedButtonColors(contentColor = ink)) {
+                        BatIcon(R.drawable.ic_refresh_cw, size = 16.dp)
+                        Spacer(Modifier.width(Space.s))
                         Text("Retry")
                     }
                 }
@@ -241,18 +205,18 @@ private fun SafetyProblems(problems: List<Pair<String, String>>, retrying: Boole
 /** Title of the activity check's "never used" caution; that caution keeps the plain "New or unused address" headline. */
 private const val NO_ACTIVITY_TITLE = "No stablecoin transfers found"
 
-private fun icon(level: Level) = when (level) {
-    Level.GOOD -> "✓"
-    Level.INFO -> "i"
-    Level.WARN -> "!"
-    Level.BAD -> "✕"
+private fun levelIcon(level: Level) = when (level) {
+    Level.GOOD -> R.drawable.ic_check
+    Level.INFO -> R.drawable.ic_info
+    Level.WARN -> R.drawable.ic_triangle_alert
+    Level.BAD -> R.drawable.ic_octagon_x
 }
 
 /** One colour per check level: green clean, amber caution, red danger, grey for plain information. */
 @Composable
 private fun levelColor(level: Level): Color = when (level) {
     Level.GOOD -> InGreen
-    Level.WARN -> Color(0xFFE0A100)
+    Level.WARN -> Caution
     Level.BAD -> MaterialTheme.colorScheme.error
     Level.INFO -> MaterialTheme.colorScheme.onSurfaceVariant
 }
@@ -780,13 +744,15 @@ fun openInBrowser(context: android.content.Context, url: String) {
 @Composable
 fun DirectionIcon(symbol: String, incoming: Boolean) {
     // The arrow is drawn (not a text character), so it sits exactly in the middle of its badge.
-    val ring = MaterialTheme.colorScheme.surfaceVariant
+    val ring = MaterialTheme.colorScheme.surfaceContainer
+    val way = if (incoming) InGreen else OutRed
+    val arrow = if (LocalPalette.current.isLight) Color.White else Color(0xFF111113)
     Box(Modifier.size(38.dp)) {
         Box(Modifier.align(Alignment.TopStart)) { CoinIcon(symbol, 34.dp) }
         androidx.compose.foundation.Canvas(Modifier.align(Alignment.BottomEnd).size(18.dp)) {
             val r = size.minDimension / 2
             drawCircle(ring, r) // thin ring separates the badge from the coin
-            drawCircle(if (incoming) InGreen else OutRed, r - 1.5.dp.toPx())
+            drawCircle(way, r - 1.5.dp.toPx())
             val c = center
             val half = r * 0.42f
             val arm = r * 0.34f
@@ -795,9 +761,9 @@ fun DirectionIcon(symbol: String, incoming: Boolean) {
             val tail = if (incoming) c.y - half else c.y + half
             val back = if (incoming) -arm else arm
             val cap = androidx.compose.ui.graphics.StrokeCap.Round
-            drawLine(Color.White, androidx.compose.ui.geometry.Offset(c.x, tail), androidx.compose.ui.geometry.Offset(c.x, tip), w, cap)
-            drawLine(Color.White, androidx.compose.ui.geometry.Offset(c.x, tip), androidx.compose.ui.geometry.Offset(c.x - arm, tip + back), w, cap)
-            drawLine(Color.White, androidx.compose.ui.geometry.Offset(c.x, tip), androidx.compose.ui.geometry.Offset(c.x + arm, tip + back), w, cap)
+            drawLine(arrow, androidx.compose.ui.geometry.Offset(c.x, tail), androidx.compose.ui.geometry.Offset(c.x, tip), w, cap)
+            drawLine(arrow, androidx.compose.ui.geometry.Offset(c.x, tip), androidx.compose.ui.geometry.Offset(c.x - arm, tip + back), w, cap)
+            drawLine(arrow, androidx.compose.ui.geometry.Offset(c.x, tip), androidx.compose.ui.geometry.Offset(c.x + arm, tip + back), w, cap)
         }
     }
 }

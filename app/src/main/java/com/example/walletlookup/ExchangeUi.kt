@@ -7,17 +7,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -139,28 +131,11 @@ fun ExchangeCard(id: ExchangeId) {
     }
 }
 
-/** Amber, high-contrast: the on-chain balance here isn't a customer's account balance. */
+/** A caution: the on-chain balance here isn't a customer's account balance. */
 @Composable
-fun BalanceWarning(id: ExchangeId) {
-    val amber = Color(0xFFF5A623)
-    Card(
-        Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = amber.copy(alpha = 0.18f)),
-    ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
-            Icon(Icons.Filled.Warning, contentDescription = null, tint = amber, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text("Not an account balance", fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    tr(if (id.ownWallet) "This wallet holds many customers' coins together. Its balance isn't any one customer's balance on %s."
-                    else "%s moves deposits on to its own wallets, so this address's balance isn't the account balance on %s.")
-                        .replace("%s", id.name),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        }
-    }
-}
+fun BalanceWarning(id: ExchangeId) = Notice(
+    Tone.Caution, "Not an account balance",
+    tr(if (id.ownWallet) "This wallet holds many customers' coins together. Its balance isn't any one customer's balance on %s."
+    else "%s moves deposits on to its own wallets, so this address's balance isn't the account balance on %s.")
+        .replace("%s", id.name),
+)

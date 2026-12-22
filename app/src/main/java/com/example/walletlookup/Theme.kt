@@ -1,17 +1,27 @@
 package com.example.walletlookup
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -20,23 +30,30 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/**
- * Batwallet's look, the same as Batbloom's: neutral greys like iOS's grouped lists (no tint), cards one step lighter
- * than the background (white in Light), no borders, and each tab in its own colour.
- */
+// The one place for Batwallet's look: colours, text sizes, spacing, corners, and the pieces every screen is built from.
+
+/** The neutral background, the panel one step lighter than it, and grey for secondary text. */
 data class Palette(
     val background: Color,
     val panel: Color,
@@ -46,81 +63,76 @@ data class Palette(
 )
 
 val DarkPalette = Palette(Color(0xFF111113), Color(0xFF1E1E21), Color(0xFF98989F), isLight = false)
-val OledPalette = Palette(Color(0xFF000000), Color(0xFF161618), Color(0xFF8E8E93), isLight = false, black = true)
-val LightPalette = Palette(Color(0xFFF2F2F7), Color(0xFFFFFFFF), Color(0xFF6E6E73), isLight = true)
+val OledPalette = Palette(Color(0xFF000000), Color(0xFF161618), Color(0xFF98989F), isLight = false, black = true)
+val LightPalette = Palette(Color(0xFFF2F2F7), Color(0xFFFFFFFF), Color(0xFF66666B), isLight = true)
 
 val LocalPalette = staticCompositionLocalOf { DarkPalette }
 
-/** Grey text for secondary lines, matching the theme. */
-val Muted: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.muted
+/** Batwallet's gold, the only accent: the fill of the main button, with dark text on it, in every theme. */
+val Gold = Color(0xFFFFC83D)
+val OnGold = Color(0xFF1C1400)
+
+/** The gold for links and the chosen tab: a deeper shade in Light, where the bright one can't be read. */
+fun goldText(light: Boolean) = if (light) Color(0xFF805500) else Gold
 
 /**
- * Each tab has its own colour, the way Apple's apps do: buttons, switches, chips and highlights on that tab take it.
- * Dark themes get the brighter shade, Light the deeper one so it reads on white. Home keeps Batwallet's gold.
+ * Colours that mean something, never used as decoration. Red and orange are for warnings (red also for money going
+ * out or down), green for money in and passed checks. Orange, not amber, so a caution never looks like the accent.
  */
-enum class TabAccent(val dark: Color, val light: Color) {
-    Home(Color(0xFFFFC83D), Color(0xFF9A6700)),     // gold
-    Wallets(Color(0xFF0A84FF), Color(0xFF0066D6)),  // blue
-    Settings(Color(0xFF8E8E93), Color(0xFF6E6E73)), // grey
-    ;
+fun positiveOn(light: Boolean) = if (light) Color(0xFF1A7A32) else Color(0xFF30D158)
+fun negativeOn(light: Boolean) = if (light) Color(0xFFD70015) else Color(0xFFFF6961)
+fun cautionOn(light: Boolean) = if (light) Color(0xFFB54708) else Color(0xFFFF9230)
 
-    @Composable @ReadOnlyComposable
-    fun color(): Color = if (LocalPalette.current.isLight) light else dark
+/** The solid red of a "Don't send" banner; its text is white. The same in every theme, so it's always recognised. */
+val DangerFill = Color(0xFFC80014)
+
+val Muted: Color @Composable @ReadOnlyComposable get() = LocalPalette.current.muted
+val InGreen: Color @Composable @ReadOnlyComposable get() = positiveOn(LocalPalette.current.isLight)
+val OutRed: Color @Composable @ReadOnlyComposable get() = negativeOn(LocalPalette.current.isLight)
+val Caution: Color @Composable @ReadOnlyComposable get() = cautionOn(LocalPalette.current.isLight)
+
+/** Spacing: steps of 8 (4 for fine details). */
+object Space {
+    val xs = 4.dp
+    val s = 8.dp
+    val m = 16.dp
+    val l = 24.dp
+    val xl = 32.dp
 }
 
-/** Green for money in, red for money out, in the shade that reads on this theme. */
-val UpGreen: Color @Composable @ReadOnlyComposable get() = if (LocalPalette.current.isLight) Color(0xFF1F8A3A) else Color(0xFF30D158)
-val DownRed: Color @Composable @ReadOnlyComposable get() = if (LocalPalette.current.isLight) Color(0xFFD70015) else Color(0xFFFF453A)
-
-private fun onAccent(c: Color) = if (c.luminance() > 0.45f) Color(0xFF0B0B0F) else Color.White
-
-/** Runs [content] in a tab's colour: primary buttons, switches, radio buttons and selection all follow it. */
-@Composable
-fun TabTheme(accent: TabAccent, content: @Composable () -> Unit) {
-    val p = LocalPalette.current
-    // Settings stays grey, but its switches and buttons keep iOS's blue so they still look tappable.
-    val action = (if (accent == TabAccent.Settings) TabAccent.Wallets else accent).let { if (p.isLight) it.light else it.dark }
-    val scheme = MaterialTheme.colorScheme
-    // The same scheme object until the theme or tab colour changes: a new one each time would redraw the whole tab.
-    val themed = androidx.compose.runtime.remember(scheme, action, p) {
-        scheme.copy(
-            primary = action, onPrimary = onAccent(action),
-            primaryContainer = action.copy(alpha = if (p.isLight) 0.14f else 0.22f).compositeOver(p.panel),
-            onPrimaryContainer = action,
-        )
-    }
-    MaterialTheme(colorScheme = themed, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes, content = content)
+/** Corners: small (controls), medium (buttons, tiles), large (panels). */
+object Radius {
+    val s = RoundedCornerShape(8.dp)
+    val m = RoundedCornerShape(12.dp)
+    val l = RoundedCornerShape(20.dp)
 }
+
+/** The smallest thing you can tap is this tall and wide. */
+val TapSize = 48.dp
+
+/** Pages don't stretch past this on tablets and in landscape. */
+val PageWidth = 640.dp
 
 private fun schemeFor(p: Palette): ColorScheme {
-    val gold = if (p.isLight) TabAccent.Home.light else TabAccent.Home.dark
-    return if (p.isLight) lightColorScheme(
-        primary = gold, onPrimary = onAccent(gold),
-        primaryContainer = gold.copy(alpha = 0.14f).compositeOver(p.panel), onPrimaryContainer = gold,
-        secondary = Color(0xFF1C1C1E), onSecondary = Color.White,
-        secondaryContainer = Color(0xFFE5E5EA), onSecondaryContainer = Color(0xFF1C1C1E),
-        tertiary = Color(0xFF00896F),
-        background = p.background, onBackground = Color(0xFF1C1C1E),
-        surface = p.background, onSurface = Color(0xFF1C1C1E),
-        surfaceVariant = Color(0xFFE5E5EA), onSurfaceVariant = p.muted,
-        // Cards (Material's default card colour is surfaceContainerHighest) and Settings groups are the white panels.
-        surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF9F9FB),
+    val gold = goldText(p.isLight)
+    val ink = if (p.isLight) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)
+    val fill = if (p.isLight) Color(0xFFE5E5EA) else if (p.black) Color(0xFF1C1C1E) else Color(0xFF2C2C2E)
+    val base = if (p.isLight) lightColorScheme() else darkColorScheme()
+    return base.copy(
+        primary = gold, onPrimary = if (p.isLight) Color.White else OnGold,
+        primaryContainer = fill, onPrimaryContainer = ink,
+        secondary = ink, onSecondary = p.background, secondaryContainer = fill, onSecondaryContainer = ink,
+        tertiary = gold,
+        background = p.background, onBackground = ink, surface = p.background, onSurface = ink,
+        surfaceVariant = fill, onSurfaceVariant = p.muted,
+        // Cards (Material's default card colour is surfaceContainerHighest) and groups are the panels.
+        surfaceContainerLowest = if (p.isLight) Color.White else p.background,
+        surfaceContainerLow = if (p.isLight) Color(0xFFF9F9FB) else if (p.black) Color(0xFF0A0A0B) else Color(0xFF161618),
         surfaceContainer = p.panel, surfaceContainerHigh = p.panel, surfaceContainerHighest = p.panel,
-        outline = Color(0xFFC7C7CC), outlineVariant = Color(0xFFE5E5EA),
-        error = Color(0xFFD70015), errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002),
-    ) else darkColorScheme(
-        primary = gold, onPrimary = onAccent(gold),
-        primaryContainer = gold.copy(alpha = 0.22f).compositeOver(p.panel), onPrimaryContainer = gold,
-        secondary = Color(0xFFF2F2F7), onSecondary = Color(0xFF111113),
-        secondaryContainer = if (p.black) Color(0xFF1C1C1E) else Color(0xFF2C2C2E), onSecondaryContainer = Color(0xFFF2F2F7),
-        tertiary = Color(0xFF63E6BE),
-        background = p.background, onBackground = Color(0xFFF2F2F7),
-        surface = p.background, onSurface = Color(0xFFF2F2F7),
-        surfaceVariant = if (p.black) Color(0xFF1C1C1E) else Color(0xFF2C2C2E), onSurfaceVariant = p.muted,
-        surfaceContainerLowest = p.background, surfaceContainerLow = if (p.black) Color(0xFF0A0A0B) else Color(0xFF161618),
-        surfaceContainer = p.panel, surfaceContainerHigh = p.panel, surfaceContainerHighest = p.panel,
-        outline = Color(0xFF48484A), outlineVariant = Color(0xFF2C2C2E),
-        error = Color(0xFFFF6961), errorContainer = Color(0xFF5C1A1A), onErrorContainer = Color(0xFFFFDAD6),
+        outline = if (p.isLight) Color(0xFF8E8E93) else Color(0xFF6E6E73),
+        outlineVariant = if (p.isLight) Color(0xFFE5E5EA) else Color(0xFF2C2C2E),
+        error = negativeOn(p.isLight),
+        errorContainer = DangerFill, onErrorContainer = Color.White,
     )
 }
 
@@ -133,36 +145,157 @@ fun paletteFor(mode: ThemeMode): Palette = when (mode) {
     ThemeMode.SYSTEM -> if (isSystemInDarkTheme()) DarkPalette else LightPalette
 }
 
-/** Large titles like iOS: bold, tight. Cards: 20dp corners. */
-fun batTypography(base: Typography): Typography = base.copy(
-    headlineMedium = base.headlineMedium.copy(fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp),
-    headlineSmall = base.headlineSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
-)
+/**
+ * Six text sizes, in the phone's own font: 34 amounts, 28 page titles, 20 headings, 17 body, 15 secondary, 13 captions.
+ * Material's many styles all map onto these.
+ */
+private val BatType: Typography = run {
+    fun size(sp: Int, line: Int, weight: FontWeight = FontWeight.Normal) =
+        TextStyle(fontFamily = FontFamily.Default, fontSize = sp.sp, lineHeight = line.sp, fontWeight = weight)
+    val amount = size(34, 41, FontWeight.Bold)
+    val title = size(28, 34, FontWeight.Bold)
+    val heading = size(20, 25, FontWeight.SemiBold)
+    val body = size(17, 22)
+    val second = size(15, 20)
+    val caption = size(13, 18)
+    Typography(
+        displayLarge = amount, displayMedium = amount, displaySmall = amount,
+        headlineLarge = title, headlineMedium = title, headlineSmall = heading,
+        titleLarge = heading, titleMedium = body.copy(fontWeight = FontWeight.SemiBold), titleSmall = second.copy(fontWeight = FontWeight.SemiBold),
+        bodyLarge = body, bodyMedium = second, bodySmall = caption,
+        labelLarge = second.copy(fontWeight = FontWeight.Medium), labelMedium = caption, labelSmall = caption,
+    )
+}
 
-private val BatShapes = Shapes(medium = RoundedCornerShape(20.dp))
+private val BatShapes = Shapes(extraSmall = Radius.s, small = Radius.s, medium = Radius.l, large = Radius.l, extraLarge = Radius.l)
 
 @Composable
-fun BatTheme(palette: Palette, typography: Typography, content: @Composable () -> Unit) {
+fun BatTheme(palette: Palette, content: @Composable () -> Unit) {
+    val scheme = remember(palette) { schemeFor(palette) }
     CompositionLocalProvider(LocalPalette provides palette) {
-        MaterialTheme(colorScheme = schemeFor(palette), typography = batTypography(typography), shapes = BatShapes, content = content)
+        MaterialTheme(colorScheme = scheme, typography = BatType, shapes = BatShapes, content = content)
+    }
+}
+
+/** One of the app's line icons (Lucide). [label] is read out by screen readers; null when the text next to it says it. */
+@Composable
+fun BatIcon(@DrawableRes id: Int, label: String? = null, modifier: Modifier = Modifier, size: Dp = 20.dp, tint: Color = LocalContentColor.current) {
+    Icon(painterResource(id), contentDescription = label?.let { tr(it) }, modifier = modifier.size(size), tint = tint)
+}
+
+/** The screen's one main button: solid gold. */
+@Composable
+fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, @DrawableRes icon: Int? = null,
+    onLongClick: (() -> Unit)? = null) {
+    Row(
+        modifier.heightIn(min = 52.dp).clip(Radius.m).background(Gold)
+            .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick,
+                onLongClickLabel = if (onLongClick != null) tr("More") else null)
+            .padding(horizontal = Space.m, vertical = Space.s),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            BatIcon(icon, tint = OnGold)
+            Spacer(Modifier.width(Space.s))
+        }
+        Text(text, color = OnGold, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+    }
+}
+
+/** A square neutral button with just an icon; [label] is what a screen reader says. */
+@Composable
+fun IconTileButton(@DrawableRes icon: Int, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier.width(52.dp).heightIn(min = 52.dp).clip(Radius.m).background(MaterialTheme.colorScheme.surfaceContainer)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { BatIcon(icon, label, size = 22.dp, tint = MaterialTheme.colorScheme.onSurface) }
+}
+
+/** A quiet neutral button: icon over a short label (History, QR, Share). */
+@Composable
+fun ActionTile(@DrawableRes icon: Int, text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Column(
+        modifier.heightIn(min = 64.dp).clip(Radius.m).background(MaterialTheme.colorScheme.surfaceContainer)
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = Space.xs, vertical = Space.s),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.xs, Alignment.CenterVertically),
+    ) {
+        BatIcon(icon, tint = MaterialTheme.colorScheme.onSurface)
+        Text(text, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, maxLines = 2)
+    }
+}
+
+/** One quiet line with a gold action at its end ("No backup yet · Export"). */
+@Composable
+fun QuietLine(text: String, action: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = TapSize).clip(Radius.s).clickable(role = Role.Button, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = Muted, modifier = Modifier.weight(1f), translate = false)
+        Spacer(Modifier.width(Space.s))
+        Text(action, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+/** How serious a [Notice] is. */
+enum class Tone { Danger, Caution, Good, Neutral }
+
+/**
+ * What to know about an address. Danger is a solid red banner with white text that looks like nothing else in the
+ * app; a caution is orange; the rest are plain panels. Icon and words always say it too, never colour alone.
+ */
+@Composable
+fun Notice(
+    tone: Tone,
+    title: String,
+    text: String? = null,
+    @DrawableRes icon: Int = when (tone) {
+        Tone.Danger -> R.drawable.ic_octagon_x
+        Tone.Caution -> R.drawable.ic_triangle_alert
+        Tone.Good -> R.drawable.ic_shield_check
+        Tone.Neutral -> R.drawable.ic_info
+    },
+    busy: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
+    content: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    val panel = MaterialTheme.colorScheme.surfaceContainer
+    val ink = if (tone == Tone.Danger) Color.White else MaterialTheme.colorScheme.onSurface
+    val mark = when (tone) { Tone.Danger -> Color.White; Tone.Caution -> Caution; Tone.Good -> InGreen; Tone.Neutral -> Muted }
+    val back = when (tone) { Tone.Danger -> DangerFill; Tone.Caution -> Caution.copy(alpha = 0.16f).compositeOver(panel); else -> panel }
+    CompositionLocalProvider(LocalContentColor provides ink) {
+        Column(
+            Modifier.fillMaxWidth().clip(Radius.l).background(back)
+                .then(if (onClick != null) Modifier.clickable(onClickLabel = onClickLabel, onClick = onClick) else Modifier)
+                .padding(Space.m),
+        ) {
+            Row(
+                // Read out as soon as a danger appears, without waiting for the screen reader to reach it.
+                Modifier.semantics(mergeDescendants = true) { if (tone == Tone.Danger) liveRegion = LiveRegionMode.Assertive },
+                verticalAlignment = if (text == null) Alignment.CenterVertically else Alignment.Top,
+            ) {
+                if (busy) BatSpinner(size = 24.dp, color = mark)
+                else BatIcon(icon, size = if (tone == Tone.Danger) 28.dp else 24.dp, tint = mark)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = if (tone == Tone.Danger) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium)
+                    if (text != null) Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = Space.xs),
+                        color = if (tone == Tone.Neutral || tone == Tone.Good) Muted else ink)
+                }
+            }
+            content?.invoke(this)
+        }
     }
 }
 
 /** A small white symbol on a coloured rounded square, like iPhone Settings rows. Either [icon] or [glyph]. */
 @Composable
 fun IconTile(color: Color, icon: ImageVector? = null, glyph: String? = null) {
-    Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(color), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(30.dp).clip(Radius.s).background(color), contentAlignment = Alignment.Center) {
         if (icon != null) Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
-        else if (glyph != null) Text(glyph, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, translate = false)
-    }
-}
-
-/** The header of a summary card: a small symbol and the name, both in that area's colour (Health-app style). */
-@Composable
-fun CardHeader(title: String, icon: ImageVector, accent: TabAccent) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = accent.color(), modifier = Modifier.size(15.dp))
-        Text(title, color = accent.color(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
+        else if (glyph != null) Text(glyph, color = Color.White, style = MaterialTheme.typography.titleSmall, translate = false)
     }
 }
 
@@ -172,16 +305,16 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     val p = LocalPalette.current
     val track = if (p.isLight) Color(0xFFE3E3E8) else if (p.black) Color(0xFF1C1C1E) else Color(0xFF2C2C2E)
     val thumb = if (p.isLight) Color.White else Color(0xFF5A5A5F)
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(track).padding(2.dp).selectableGroup()) {
+    Row(Modifier.fillMaxWidth().clip(Radius.m).background(track).padding(2.dp).selectableGroup()) {
         options.forEachIndexed { i, label ->
             Box(
-                Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
+                Modifier.weight(1f).clip(Radius.s)
                     .background(if (i == selected) thumb else Color.Transparent)
-                    .selectable(selected = i == selected, role = androidx.compose.ui.semantics.Role.Tab) { onSelect(i) }.padding(vertical = 8.dp),
+                    .selectable(selected = i == selected, role = Role.Tab) { onSelect(i) }.padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    label, fontSize = 13.sp, textAlign = TextAlign.Center, maxLines = 1,
+                    label, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, maxLines = 1,
                     fontWeight = if (i == selected) FontWeight.SemiBold else FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )

@@ -1,42 +1,42 @@
 package com.example.walletlookup
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -47,14 +47,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -138,48 +143,50 @@ internal fun HomeTab(
         modifier = Modifier.fillMaxSize(),
         ownStatus = !detail,
     ) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+        // On a tablet or sideways the page stays a readable column in the middle.
+        val side = maxOf(Space.m, (maxWidth - PageWidth) / 2)
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(start = side, end = side, top = if (detail) Space.s else Space.l, bottom = Space.l),
+            verticalArrangement = Arrangement.spacedBy(Space.m),
         ) {
             // Every item has a key, so each keeps its own state (e.g. "See all") when others appear or go.
             if (detail) {
                 item(key = "back") {
-                    TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) { Text(backLabel) }
+                    // Where you came from on the left; the page's main action, saving, on the right.
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.heightIn(min = TapSize).clip(Radius.s).clickable(role = Role.Button, onClick = onBack).padding(end = Space.s),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            BatIcon(R.drawable.ic_chevron_left, size = 24.dp, tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.offset(x = (-6).dp)) // its line sits on the page's left edge
+                            Text(backLabel, color = MaterialTheme.colorScheme.primary)
+                        }
+                        Spacer(Modifier.weight(1f))
+                        // Not offered for an address with a typo: it can't be right.
+                        if (type != null) TextButton(onClick = { showSave = true }, modifier = Modifier.offset(x = Space.s), contentPadding = PaddingValues(horizontal = Space.s)) {
+                            Text(if (savedWallet == null) "Save" else "Edit", style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
                 }
             } else {
             item(key = "total") {
                 TotalHeader(saved.filter { !it.contact && !it.archived && !it.onExchange }, cache, syncing, dayChange, onToggleHidden,
                     receivedToday, alertsOn, onOpenMonths)
             }
-            // A newer version found by the daily check (or by Settings): one small line, tap to update.
-            if (newer != null) item(key = "updateBanner") { UpdateBanner(newer, onOpenUpdate) }
-            if (backupDue != null) item(key = "backup") { BackupBanner(backupDue, onOpenBackup) }
             item(key = "actions") {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    // Tap: finds the address in whatever was copied (even a whole message), else shows recent checks.
-                    // Long-press: always opens recent checks and the tools (check a transaction, compare addresses).
-                    Row(
-                        Modifier.weight(1f).height(52.dp).clip(RoundedCornerShape(26.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                            .combinedClickable(
-                                onClick = { if (!onPaste(clipboard.getText()?.text.orEmpty())) showRecent = true },
-                                onLongClickLabel = tr("More"),
-                                onLongClick = { showRecent = true },
-                            ),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Paste & check", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    }
-                    OutlinedButton(onClick = onScan, modifier = Modifier.height(52.dp)) { Text("Scan") }
+                Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                    // Finds the address in whatever was copied (even a whole message), else shows recent checks.
+                    PrimaryButton("Paste & check", { if (!onPaste(clipboard.getText()?.text.orEmpty())) showRecent = true },
+                        Modifier.weight(1f).fillMaxHeight(), icon = R.drawable.ic_clipboard_paste, onLongClick = { showRecent = true })
+                    IconTileButton(R.drawable.ic_scan_line, "Scan", onScan, Modifier.fillMaxHeight())
+                    // Recent checks and the tools (check a transaction, compare addresses, check before sending).
+                    IconTileButton(R.drawable.ic_ellipsis, "More", { showRecent = true }, Modifier.fillMaxHeight())
                 }
             }
+            // A newer version, or a backup that's due: a quiet line each, never competing with the main button.
+            if (newer != null) item(key = "updateBanner") { UpdateBanner(newer, onOpenUpdate) }
+            if (backupDue != null) item(key = "backup") { BackupBanner(backupDue, onOpenBackup) }
             // Just sent to one of your exchange deposit addresses: show it until it's surely credited.
             val deposits = recentTx.mapNotNull { (w, net, t) ->
                 saved.firstOrNull { it.address == w }?.takeIf { s ->
@@ -215,54 +222,43 @@ internal fun HomeTab(
             }
             if (address.isNotEmpty()) {
                 item(key = "address") {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                savedWallet?.let(::walletLabel) ?: addressNames.labelFor(address, netOf(address)) ?: labelOf(address),
-                                translate = false,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            if (savedWallet != null || netOf(address) != null) {
-                                Text(labelOf(address),
-                                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            savedWallet?.note?.takeIf { it.isNotBlank() }?.let {
-                                Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp))
-                            }
-                            Text(
-                                rawAddress(address),
-                                modifier = Modifier.clickable { copyAddress(context, address) },
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.MiddleEllipsis,
-                            )
+                    Column {
+                        Text(
+                            savedWallet?.let(::walletLabel) ?: addressNames.labelFor(address, netOf(address)) ?: labelOf(address),
+                            translate = false, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() },
+                        )
+                        if (savedWallet != null) Text(labelOf(address), style = MaterialTheme.typography.bodyMedium, color = Muted)
+                        savedWallet?.note?.takeIf { it.isNotBlank() }?.let {
+                            Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = Space.xs), translate = false)
                         }
-                    }
-                    if (type != null) {
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton(onClick = onHistory) { Text("History") }
-                            TextButton(onClick = { onReceive(savedWallet ?: SavedAddress(type.label, address)) }) { Text("QR") }
-                            TextButton(onClick = {
-                                shareWallet(context, savedWallet?.name, address)
-                            }) { Text("Share") }
-                            TextButton(onClick = { showSave = true }) { Text(if (savedWallet == null) "Save" else "Edit") }
+                        Row(
+                            Modifier.heightIn(min = TapSize).clip(Radius.s)
+                                .clickable(onClickLabel = tr("Copy"), role = Role.Button) { copyAddress(context, address) },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                rawAddress(address), modifier = Modifier.weight(1f, fill = false),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                                color = Muted, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, translate = false,
+                            )
+                            Spacer(Modifier.width(Space.s))
+                            BatIcon(R.drawable.ic_copy, size = 16.dp, tint = Muted)
                         }
                     }
                 }
             }
-            if (loading && results.isEmpty()) {
-                item(key = "checking") {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        BatSpinner(size = 18.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Text("Checking…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
+            // First of all: is it safe? A wrong address or a danger is a solid red banner, before any balance.
             if (typo) item(key = "typo:$address") { TypoCard() }
-            message?.let { m -> item(key = "message") { Text(m, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) } }
+            message?.let { m -> item(key = "message") { Text(m, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) } }
+            // Not activated: every network answered and none shows a balance or any activity.
+            val unused = results.isNotEmpty() && results.all { it.error == null && !it.active }
+            // Networks that didn't answer: a clean result would only be partial.
+            val unanswered = results.filter { it.error != null }.map { it.network }
+            // Keyed by address, so its open Details don't carry over to the next address.
+            if (type != null) item(key = "safety:$address") {
+                SafetyCard(safety, safetyLoading || loading && results.isEmpty(), twin, savedWallet, platform, unused, unanswered,
+                    error = safetyError, retrying = loading || safetyLoading, onRetry = onRetrySafety)
+            }
             // Exchange identity (badge, name, balance warning) or, for a very busy business / bot address, a red
             // warning, shown above the balance so it's read first.
             val exchangeId = if (type != null && results.isNotEmpty())
@@ -276,29 +272,28 @@ internal fun HomeTab(
                 }
             }
             // Keyed by address, so "Show anyway" on one exchange wallet doesn't stay open for the next one.
-            if (type != null && results.isNotEmpty()) item(key = "balance:$address") {
-                BalanceCard(type, results,
+            if (type != null) item(key = "balance:$address") {
+                BalanceCard(type, results, loading = loading && results.isEmpty(),
                     exchange = exchangeId != null || isExchangeWallet(address, savedWallet?.group.orEmpty(), savedWallet?.name.orEmpty()),
                     // An exchange's own wallet holds everyone's coins: its total is hidden until you ask for it.
-                    hiddenAtFirst = exchangeId?.ownWallet == true || savedWallet?.onExchange == true)
+                    hiddenAtFirst = exchangeId?.ownWallet == true || savedWallet?.onExchange == true) {
+                    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                        val tile = Modifier.weight(1f).fillMaxHeight()
+                        ActionTile(R.drawable.ic_history, "History", onHistory, tile)
+                        ActionTile(R.drawable.ic_qr_code, "QR code", { onReceive(savedWallet ?: SavedAddress(type.label, address)) }, tile)
+                        ActionTile(R.drawable.ic_share_2, "Share", { shareWallet(context, savedWallet?.name, address) }, tile)
+                    }
+                }
             }
             if (!tokens.isNullOrEmpty()) item(key = "tokens:$address") { OtherTokensCard(tokens) }
-            // Not activated: every network answered and none shows a balance or any activity.
-            val unused = results.isNotEmpty() && results.all { it.error == null && !it.active }
-            // Networks that didn't answer: a clean result would only be partial.
-            val unanswered = results.filter { it.error != null }.map { it.network }
-            // Keyed by address, so its open Details don't carry over to the next address.
-            if (type != null) item(key = "safety:$address") {
-                SafetyCard(safety, safetyLoading, twin, savedWallet, platform, unused, unanswered,
-                    error = safetyError, retrying = loading || safetyLoading, onRetry = onRetrySafety)
-            }
             // This address's last 5 transactions, and a button to its full history.
             val last5 = recentOf(address).take(5)
             if (type != null && last5.isNotEmpty()) item(key = "last5:$address") {
                 RecentTxSection(last5.map { (net, t) -> Triple(address, net, t) }, names = addressNames, walletName = { null },
                     onOpen = onOpenTx, title = "Recent transactions")
-                OutlinedButton(onClick = onHistory, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) { Text("See all transactions") }
+                TextButton(onClick = onHistory, modifier = Modifier.fillMaxWidth().padding(top = Space.s)) { Text("See all transactions") }
             }
+        }
         }
     }
 
@@ -354,21 +349,13 @@ private fun TotalHeader(
     val sweepAlpha by animateFloatAsState(if (busy) 1f else 0f, tween(400), label = "sweep")
     val known = saved.mapNotNull { cache[it.address] }
     val total = remember(saved, cache) { worthOf(saved) { cache[it] } }
-    // A card like the others in the theme (no fixed dark block in Light): a small gold "Total" header, the total,
-    // and today's change as a green or red pill.
-    Box(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(onClick = onToggleHidden),
-    ) {
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
-            CardHeader(tr("Total"), Icons.Filled.Home, TabAccent.Home)
+    // No card: the number itself is the top of the page.
+    Column {
+        Column(Modifier.fillMaxWidth().clip(Radius.s).clickable(role = Role.Button, onClickLabel = tr("Hide or show amounts"), onClick = onToggleHidden)) {
+            Text("Total", style = MaterialTheme.typography.bodyMedium, color = Muted)
             Text(
                 if (saved.isEmpty()) money(BigDecimal.ZERO) else if (known.isEmpty()) "…" else hideable(money(total.usd)),
-                style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(top = 4.dp),
+                style = MaterialTheme.typography.displaySmall, translate = false,
             )
             if (total.incomplete) {
                 Text("A coin's price is unavailable, so this isn't everything.", style = MaterialTheme.typography.bodySmall, color = Muted)
@@ -378,168 +365,158 @@ private fun TotalHeader(
                 val sign = if (up) "+" else "−"
                 val pct = String.format(Locale.US, "%.2f", kotlin.math.abs(ch.percent))
                 // Large text: "today" goes to the next line instead of being broken in the middle.
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(top = 8.dp)) {
-                    Text(
-                        hideable("$sign${money(ch.usd.abs())} ($sign$pct%)"),
-                        style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
-                        color = if (up) UpGreen else DownRed,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).background((if (up) UpGreen else DownRed).copy(alpha = 0.13f))
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                    Text(tr("today"), style = MaterialTheme.typography.labelLarge, color = Muted)
-                }
-            }
-            // Received today: the payments that came in since midnight. Tap for this month and last month.
-            receivedToday?.takeIf { known.isNotEmpty() }?.let { r ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(top = 10.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onOpenMonths)
-                        .padding(vertical = 2.dp),
-                ) {
-                    Text(tr("Received today") + " ", style = MaterialTheme.typography.labelLarge, color = Muted)
-                    Text(
-                        if (r.inCount == 0) (if (alertsOn) "—" else tr("needs payment alerts"))
-                        else "+" + hideable(money(r.inUsd)) + " (" + r.inCount + ")",
-                        style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
-                        color = if (r.inCount == 0) Muted else UpGreen, translate = false,
-                    )
-                    Text("  ›", style = MaterialTheme.typography.labelLarge, color = Muted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.xs), modifier = Modifier.padding(top = Space.xs)) {
+                    Text(hideable("$sign${money(ch.usd.abs())} ($sign$pct%)"), style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium, color = if (up) InGreen else OutRed, translate = false)
+                    Text("today", style = MaterialTheme.typography.bodyMedium, color = Muted)
                 }
             }
         }
-        if (sweepAlpha > 0f) {
-            BatSweep(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp).alpha(sweepAlpha), color = MaterialTheme.colorScheme.primary)
+        // Received today: the payments that came in since midnight. Tap for this month and last month.
+        receivedToday?.takeIf { known.isNotEmpty() }?.let { r ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().heightIn(min = TapSize).clip(Radius.s).clickable(role = Role.Button, onClick = onOpenMonths),
+            ) {
+                // Large text: the amount goes under the label instead of being squeezed beside it.
+                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Received today", style = MaterialTheme.typography.bodyMedium, color = Muted, modifier = Modifier.padding(end = Space.s))
+                Text(
+                    if (r.inCount == 0) (if (alertsOn) "—" else tr("needs payment alerts"))
+                    else "+" + hideable(money(r.inUsd)) + " (" + r.inCount + ")",
+                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                    color = if (r.inCount == 0) Muted else InGreen, translate = false,
+                )
+                }
+                BatIcon(R.drawable.ic_chevron_right, size = 18.dp, tint = Muted)
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(2.dp)) {
+            if (sweepAlpha > 0f) BatSweep(Modifier.fillMaxSize().alpha(sweepAlpha), color = MaterialTheme.colorScheme.primary)
         }
     }
 }
 
 /**
- * One card per address. Networks that share the address (all EVM chains, or Bitcoin + Bitcoin Cash)
- * are combined under one total, with a short section for each network that holds something.
+ * What the address holds: the total, then [actions], then its coins. Networks that share the address (all EVM
+ * chains, or Bitcoin + Bitcoin Cash) are one row each with what they're worth; tap one for its coins.
  */
 @Composable
 private fun BalanceCard(
     type: AddrType,
     results: List<ChainResult>,
+    /** Nothing has arrived yet: "…" keeps the place, so the page doesn't jump when it does. */
+    loading: Boolean = false,
     exchange: Boolean = false,
     /** An exchange's own wallet: the total is folded away until "Show anyway" (it's everyone's coins together). */
     hiddenAtFirst: Boolean = false,
+    actions: @Composable () -> Unit,
 ) {
     val ok = results.filter { it.error == null }
     val active = ok.filter { it.active }
     val failed = results.filter { it.error != null }
     val multi = results.size > 1
-    val sections = if (multi) active else ok
+    val sections = if (multi) active.sortedByDescending { totalsOf(listOf(it)).usd ?: it.usdt } else ok
     var revealed by remember(hiddenAtFirst) { mutableStateOf(!hiddenAtFirst) }
 
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(18.dp)) {
-            Text(if (multi) type.label else results.first().network,
-                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(verticalArrangement = Arrangement.spacedBy(Space.m)) {
+        Column {
+            Text(if (results.size == 1 && results.first().network != type.label) results.first().network else "Balance",
+                style = MaterialTheme.typography.bodyMedium, color = Muted)
             if (!revealed) {
-                Text("Balance hidden", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(top = 4.dp))
-                Text("It's the exchange's money, not one person's.", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Balance hidden", style = MaterialTheme.typography.titleLarge)
+                Text("It's the exchange's money, not one person's.", style = MaterialTheme.typography.bodyMedium, color = Muted)
                 TextButton(onClick = { revealed = true }, contentPadding = PaddingValues(0.dp)) { Text("Show anyway") }
-                return@Column
-            }
-            // No network answered: the balance isn't known, which is not the same as zero.
-            Text(if (ok.isEmpty()) "—" else hideable(money(totalsOf(ok).usd)), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-            // Scope: what this number is (and isn't) for exchange addresses.
-            if (exchange) {
-                Text("On-chain balance of this address only", style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (multi && active.isEmpty() && failed.isEmpty()) {
-                Text("Empty on every network", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            sections.forEach { r ->
-                // The total is shown above; a status-only result (BNB Beacon, Lightning, no EOS account) has no total row.
-                val shown = r.rows.filterNot { it.first == "Total value" }.filter { (label, value) ->
-                    when {
-                        label == "Status" -> true
-                        label.startsWith("USDT") || label.startsWith("USDC") -> value != "0.00" || !multi && label.startsWith("USDT")
-                        label == r.nativeSym -> r.native.signum() > 0 || r.usdt.signum() == 0 && !multi
-                        else -> false
-                    }
-                }
-                if (multi) {
-                    Spacer(Modifier.height(14.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        NetworkIcon(r.network, 16.dp)
-                        Spacer(Modifier.width(6.dp))
-                        Text(r.network, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                } else if (shown.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                }
-                shown.forEach { (label, value) ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (label != "Status") {
-                            CoinIcon(label.substringBefore(" ("), 24.dp)
-                            Spacer(Modifier.width(10.dp))
-                        }
-                        Text(label.substringBefore(" ("), modifier = Modifier.weight(1f))
-                        Text(
-                            if (label == "Status") value else hideable(value.substringBefore(" · ")),
-                            textAlign = TextAlign.End,
-                            modifier = Modifier.weight(if (label == "Status") 3f else 1.4f),
-                            color = if (label == "Status") MaterialTheme.colorScheme.onSurfaceVariant else ComposeColor.Unspecified,
-                        )
-                    }
+            } else {
+                // No network answered: the balance isn't known, which is not the same as zero.
+                Text(if (loading) "…" else if (ok.isEmpty()) "—" else hideable(money(totalsOf(ok).usd)), style = MaterialTheme.typography.displaySmall, translate = false)
+                // Scope: what this number is (and isn't) for exchange addresses.
+                if (exchange) Text("On-chain balance of this address only", style = MaterialTheme.typography.bodySmall, color = Muted)
+                if (multi && active.isEmpty() && failed.isEmpty()) {
+                    Text("Empty on every network", style = MaterialTheme.typography.bodyMedium, color = Muted)
                 }
             }
-            if (failed.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                Text(tr("Couldn't reach:") + " " + failed.joinToString(", ") { it.network },
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+            if (failed.isNotEmpty()) Text(tr("Couldn't reach:") + " " + failed.joinToString(", ") { it.network },
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
+        actions()
+        if (revealed) {
+            val coins = sections.map { it to coinRows(it, multi) }.filter { (_, rows) -> multi || rows.isNotEmpty() }
+            if (coins.isNotEmpty()) Column(
+                Modifier.fillMaxWidth().clip(Radius.l).background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = Space.s),
+            ) {
+                coins.forEach { (r, rows) -> androidx.compose.runtime.key(r.network) {
+                    if (multi) NetworkCoins(r, rows, openAtFirst = coins.size == 1) else Coins(rows, Modifier.padding(horizontal = Space.m))
+                } }
+            }
+        }
+    }
+}
+
+/** The rows worth showing: the coins it holds, or a status when that's all there is. The total is shown above. */
+private fun coinRows(r: ChainResult, multi: Boolean) = r.rows.filterNot { it.first == "Total value" }.filter { (label, value) ->
+    when {
+        label == "Status" -> true
+        label.startsWith("USDT") || label.startsWith("USDC") -> value != "0.00" || !multi && label.startsWith("USDT")
+        label == r.nativeSym -> r.native.signum() > 0 || r.usdt.signum() == 0 && !multi
+        else -> false
+    }
+}
+
+/** One network: its name and what it's worth; tapping shows its coins. */
+@Composable
+private fun NetworkCoins(r: ChainResult, rows: List<Pair<String, String>>, openAtFirst: Boolean) {
+    var open by rememberSaveable(r.network) { mutableStateOf(openAtFirst) }
+    val turn by animateFloatAsState(if (open) 180f else 0f, tween(200), label = "turn")
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            .clickable(role = Role.Button, onClickLabel = tr(if (open) "Less" else "Details")) { open = !open }.padding(horizontal = Space.m),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        NetworkIcon(r.network, 28.dp)
+        Spacer(Modifier.width(12.dp))
+        Text(r.network, modifier = Modifier.weight(1f))
+        Text(hideable(money(totalsOf(listOf(r)).usd)), color = Muted, translate = false)
+        Spacer(Modifier.width(Space.s))
+        BatIcon(R.drawable.ic_chevron_down, size = 18.dp, tint = Muted, modifier = Modifier.rotate(turn))
+    }
+    AnimatedVisibility(open, enter = expandVertically(tween(200)) + fadeIn(tween(200)), exit = shrinkVertically(tween(200)) + fadeOut(tween(200))) {
+        Coins(rows, Modifier.padding(start = 56.dp, end = Space.m, bottom = Space.s))
+    }
+}
+
+@Composable
+private fun Coins(rows: List<Pair<String, String>>, modifier: Modifier) {
+    Column(modifier) {
+        rows.forEach { (label, value) ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (label != "Status") {
+                    CoinIcon(label.substringBefore(" ("), 24.dp)
+                    Spacer(Modifier.width(12.dp))
+                }
+                Text(label.substringBefore(" ("), modifier = Modifier.weight(1f))
+                Text(
+                    if (label == "Status") value else hideable(value.substringBefore(" · ")),
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(if (label == "Status") 3f else 1.4f),
+                    color = if (label == "Status") Muted else ComposeColor.Unspecified,
+                )
             }
         }
     }
 }
 
 /**
- * Note shown above a wallet's balance when it isn't one person's money. [warning] (a very busy business / bot
- * address) is red with a bold title so it can't be missed; exchange wallets get a calmer grey note.
+ * Note shown above a wallet's balance when it isn't one person's money. [warning]: a very busy business or bot
+ * address, in the caution colour; exchange wallets get a plain panel.
  */
 @Composable
-private fun WalletNote(text: String, warning: Boolean) {
-    val accent = if (warning) OutRed else MaterialTheme.colorScheme.onSurfaceVariant
-    Card(
-        Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (warning) OutRed.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
-        ),
-    ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
-            Icon(if (warning) Icons.Filled.Warning else Icons.Filled.Info, contentDescription = null, tint = accent,
-                modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(if (warning) "Not a personal wallet" else "Exchange wallet", fontWeight = FontWeight.Bold,
-                    color = if (warning) OutRed else MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.height(2.dp))
-                Text(text, style = MaterialTheme.typography.bodySmall)
-            }
-        }
-    }
-}
+private fun WalletNote(text: String, warning: Boolean) =
+    Notice(if (warning) Tone.Caution else Tone.Neutral, if (warning) "Not a personal wallet" else "Exchange wallet", text)
 
 /** An address whose checksum is wrong ([mistyped]). */
 @Composable
-private fun TypoCard() {
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-        Column(Modifier.padding(16.dp)) {
-            Text(tr("This address has a typo") + " · " + tr("don't send"), fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onErrorContainer, translate = false)
-            Spacer(Modifier.height(4.dp))
-            Text(TYPO_HELP, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
-        }
-    }
-}
+private fun TypoCard() = Notice(Tone.Danger, "Don't send money here", tr("This address has a typo") + ". " + tr(TYPO_HELP))
 
 /** This month and last month: what came in and went out (logged payments of your own wallets), in your currency. */
 @Composable
@@ -564,12 +541,12 @@ internal fun MonthsDialog(store: Store, onDismiss: () -> Unit) {
                         Row {
                             Text(tr("In") + " ", color = Muted)
                             Text(if (t.inCount == 0) "—" else "+" + hideable(money(t.inUsd)) + " (" + t.inCount + ")",
-                                color = if (t.inCount == 0) Muted else UpGreen, translate = false)
+                                color = if (t.inCount == 0) Muted else InGreen, translate = false)
                         }
                         Row {
                             Text(tr("Out") + " ", color = Muted)
                             Text(if (t.outCount == 0) "—" else "−" + hideable(money(t.outUsd)) + " (" + t.outCount + ")",
-                                color = if (t.outCount == 0) Muted else DownRed, translate = false)
+                                color = if (t.outCount == 0) Muted else OutRed, translate = false)
                         }
                     }
                 }

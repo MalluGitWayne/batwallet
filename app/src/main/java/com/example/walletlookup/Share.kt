@@ -11,7 +11,6 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import androidx.core.content.res.ResourcesCompat
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CoroutineScope
@@ -74,8 +73,8 @@ private fun qrCard(context: Context, name: String?, network: String, raw: String
     val h = 1400
     val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
-    val semi = ResourcesCompat.getFont(context, R.font.inter_600) ?: Typeface.DEFAULT_BOLD
-    val regular = ResourcesCompat.getFont(context, R.font.inter_400) ?: Typeface.DEFAULT
+    val semi = Typeface.create(Typeface.DEFAULT, 600, false)
+    val regular = Typeface.DEFAULT
     val ink = Color.rgb(17, 17, 17)
     val grey = Color.rgb(120, 120, 120)
 

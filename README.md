@@ -73,7 +73,7 @@ Made by MalluWayne with Claude.
 - No account, no server, no ads, no tracking
 
 ### Look & feel
-- Four themes: System, Dark, OLED (black) and Light; each tab has its own accent colour
+- Four themes: System, Dark, OLED (black) and Light; one gold accent
 - Real logos for coins, networks and exchanges
 - English, Русский and हिन्दी
 - Swipe between Home, Wallets and Settings; short tips the first time you open each tab
@@ -120,7 +120,7 @@ blockchain services (and price feeds) about the addresses you look up.
 
 | File | What it does |
 |---|---|
-| `Theme.kt` | Themes (System / Dark / OLED / Light), per-tab accent colours, shared card and picker pieces |
+| `Theme.kt` | The one place for the look: colours (one gold accent; red and orange only for warnings), six text sizes, spacing, corners, themes (System / Dark / OLED / Light), and shared pieces (main button, notices, tiles) |
 | `MainActivity.kt` | Fingerprint lock, `App()` state shared by the tabs, bottom bar and swiping, first-run tips |
 | `HomeTab.kt` | Home: total, recent payments, the page of the address being looked at, monthly summary |
 | `WalletsTab.kt` | Saved wallets and contacts: folders, search, sorting, drag-to-reorder |
@@ -152,7 +152,7 @@ blockchain services (and price feeds) about the addresses you look up.
 | `BatApp.kt` | Crash handler that saves the last crash report |
 
 Resources: `res/drawable-nodpi/coin_*.png` (CC0 cryptocurrency-icons), `res/drawable/coin_ton.xml` and `coin_apt.xml`,
-`res/font/inter_*.ttf`, `res/raw/i18n.tsv` (tab-separated: English, Russian, Hindi).
+`res/raw/i18n.tsv` (tab-separated: English, Russian, Hindi).
 
 ## Conventions and gotchas
 
@@ -167,7 +167,7 @@ Resources: `res/drawable-nodpi/coin_*.png` (CC0 cryptocurrency-icons), `res/draw
 ## License and credits
 
 - Code: [MIT](LICENSE) © 2026 MalluWayne
-- Font: [Inter](https://github.com/rsms/inter) by The Inter Project Authors, [SIL Open Font License 1.1](licenses/Inter-OFL.txt)
+- Icons: [Lucide](https://lucide.dev), [ISC](licenses/Lucide.txt)
 - Coin icons: [cryptocurrency-icons](https://github.com/spothq/cryptocurrency-icons), CC0 1.0 (public domain)
 - Network logos for NEAR, Celo, Sonic, Arbitrum, Optimism and Base: [Trust Wallet assets](https://github.com/trustwallet/assets), MIT
 - Exchange marks: Binance, OKX and KuCoin from [Simple Icons](https://simpleicons.org) 16.36.0, CC0 1.0; HTX and Bitfinex use their exchange tokens' icons from cryptocurrency-icons; the other exchanges' logos are from CoinGecko's image server (see [licenses/Logos.txt](licenses/Logos.txt)). These are trademarks of their owners, shown only to identify the exchange; Batwallet is not affiliated with any exchange.

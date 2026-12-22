@@ -21,8 +21,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** Incoming / outgoing colours (used only for money moving in and out). */
-val InGreen = Color(0xFF2EBD85)
-val OutRed = Color(0xFFF6465D)
 
 /** Coin logos: the public-domain (CC0) "cryptocurrency-icons" set, plus a few networks' from Trust Wallet's assets. */
 private fun coinRes(symbol: String): Int? = when (symbol.uppercase().replace("₮", "T")) {

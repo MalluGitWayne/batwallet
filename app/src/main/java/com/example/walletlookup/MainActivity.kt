@@ -21,6 +21,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -30,14 +31,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -45,7 +44,6 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -67,10 +65,6 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -106,25 +100,6 @@ private const val AUTH_GRACE_EVERY_TIME_MS = 15_000L
 
 /** Behind the bat logo tile, in every theme. The app's colours are in Theme.kt. */
 private val BatBlack = ComposeColor(0xFF000000)
-
-/** Inter: the clean, modern sans-serif style used by wallets like Trust Wallet. */
-private val Inter = FontFamily(
-    Font(R.font.inter_400, FontWeight.Normal),
-    Font(R.font.inter_500, FontWeight.Medium),
-    Font(R.font.inter_600, FontWeight.SemiBold),
-    Font(R.font.inter_700, FontWeight.Bold),
-)
-
-private val BatType = Typography().run {
-    fun TextStyle.inter() = copy(fontFamily = Inter)
-    copy(
-        displayLarge = displayLarge.inter(), displayMedium = displayMedium.inter(), displaySmall = displaySmall.inter(),
-        headlineLarge = headlineLarge.inter(), headlineMedium = headlineMedium.inter(), headlineSmall = headlineSmall.inter(),
-        titleLarge = titleLarge.inter(), titleMedium = titleMedium.inter(), titleSmall = titleSmall.inter(),
-        bodyLarge = bodyLarge.inter(), bodyMedium = bodyMedium.inter(), bodySmall = bodySmall.inter(),
-        labelLarge = labelLarge.inter(), labelMedium = labelMedium.inter(), labelSmall = labelSmall.inter(),
-    )
-}
 
 /**
  * The lock as the last screen in this app process left it. Android can rebuild the screen while the app is in the
@@ -222,7 +197,7 @@ class MainActivity : FragmentActivity() {
             }
             // Behind the lock screen nothing is visible, so payments still notify until it's unlocked.
             LaunchedEffect(locked) { Alerts.appUnlocked = !locked }
-            BatTheme(palette, BatType) {
+            BatTheme(palette) {
                 // The app stays alive under the lock screen, so unlocking returns to the exact page you were on
                 // (a history, a transaction…) instead of starting again from Home.
                 Box(Modifier.fillMaxSize()) {
@@ -1054,30 +1029,25 @@ private fun App(
 
     CompositionLocalProvider(LocalHidden provides hidden) {
     // Dialogs and full-screen pages opened from a tab take that tab's colour (a page in the pager sets its own).
-    TabTheme(when (tab) { TAB_WALLETS -> TabAccent.Wallets; TAB_SETTINGS -> TabAccent.Settings; else -> TabAccent.Home }) {
     Box(Modifier.fillMaxSize()) {
     Scaffold(
         bottomBar = {
-            // Plain bar, no tinted pill: the chosen tab's symbol and name in that tab's colour (Settings: plain text colour).
+            // Plain bar, no tinted pill: only the chosen tab is gold.
             NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                @Composable fun itemColors(accent: TabAccent) = NavigationBarItemDefaults.colors(
-                    selectedIconColor = if (accent == TabAccent.Settings) MaterialTheme.colorScheme.onSurface else accent.color(),
-                    selectedTextColor = if (accent == TabAccent.Settings) MaterialTheme.colorScheme.onSurface else accent.color(),
-                    indicatorColor = ComposeColor.Transparent,
-                    unselectedIconColor = Muted, unselectedTextColor = Muted,
+                val colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary,
+                    indicatorColor = ComposeColor.Transparent, unselectedIconColor = Muted, unselectedTextColor = Muted,
                 )
-                NavigationBarItem(selected = tab == TAB_HOME && !fromWallets, onClick = {
+                @Composable fun RowScope.item(selected: Boolean, icon: Int, label: String, onClick: () -> Unit) =
+                    NavigationBarItem(selected = selected, onClick = onClick, colors = colors,
+                        icon = { BatIcon(icon, size = 24.dp) }, label = { Text(label) })
+                fun open(t: Int) {
                     if (fromWallets) { fromWallets = false; address = ""; trail = emptyList() }
-                    tab = TAB_HOME
-                },
-                    icon = { Icon(Icons.Filled.Home, contentDescription = null) }, label = { Text("Home") }, colors = itemColors(TabAccent.Home))
-                NavigationBarItem(selected = tab == TAB_WALLETS || fromWallets, onClick = {
-                    if (fromWallets) { fromWallets = false; address = ""; trail = emptyList() }
-                    tab = TAB_WALLETS
-                },
-                    icon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) }, label = { Text("Wallets") }, colors = itemColors(TabAccent.Wallets))
-                NavigationBarItem(selected = tab == TAB_SETTINGS, onClick = { tab = TAB_SETTINGS },
-                    icon = { Icon(Icons.Filled.Settings, contentDescription = null) }, label = { Text("Settings") }, colors = itemColors(TabAccent.Settings))
+                    tab = t
+                }
+                item(tab == TAB_HOME && !fromWallets, R.drawable.ic_house, "Home") { open(TAB_HOME) }
+                item(tab == TAB_WALLETS || fromWallets, R.drawable.ic_wallet, "Wallets") { open(TAB_WALLETS) }
+                item(tab == TAB_SETTINGS, R.drawable.ic_settings, "Settings") { tab = TAB_SETTINGS }
             }
         },
     ) { pad ->
@@ -1107,8 +1077,6 @@ private fun App(
             userScrollEnabled = address.isEmpty(),
             beyondViewportPageCount = 1,
         ) { page ->
-        // Each tab in its own colour (Home gold, Wallets blue, Settings grey): buttons, switches and chips follow it.
-        TabTheme(when (page) { 0 -> TabAccent.Home; 1, 2 -> TabAccent.Wallets; else -> TabAccent.Settings }) {
         Column(Modifier.fillMaxSize()) {
             if (page == 3) {
                 Text(
@@ -1162,7 +1130,7 @@ private fun App(
                     dayChange = todayChange,
                     tokens = tokens,
                     detail = address.isNotEmpty(),
-                    backLabel = if (trail.isNotEmpty()) "← Back" else if (fromWallets) "← Wallets" else "← Home",
+                    backLabel = if (trail.isNotEmpty()) "Back" else if (fromWallets) "Wallets" else "Home",
                     onBack = { closeDetail() },
                     recent = recent.filter { r -> saved.none { it.address == r.first } },
                     onPaste = { handleText(it) },
@@ -1296,7 +1264,6 @@ private fun App(
                 )
             }
         }
-        } // TabTheme
         }
     }
     // Full-screen pages (the scanner, a transaction, a history) are drawn over the tabs instead of replacing them, so
@@ -1434,7 +1401,6 @@ private fun App(
             address = canonical(withNet(raw, net))
         }
     }
-    } // TabTheme
     }
 }
 

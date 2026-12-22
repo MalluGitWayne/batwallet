@@ -1,31 +1,30 @@
 package com.example.walletlookup
 
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.foundation.layout.size
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -61,32 +60,16 @@ fun OtherTokensCard(tokens: List<TokenBalance>) {
 
 @Composable
 private fun SectionHeader(title: String, action: String? = null, onAction: () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        if (action != null) {
-            Text(action, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clickable(onClick = onAction).padding(4.dp))
-        }
+    Row(Modifier.fillMaxWidth().heightIn(min = TapSize), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
+        if (action != null) TextButton(onClick = onAction, modifier = Modifier.offset(x = 12.dp)) { Text(action) }
     }
 }
 
 /** Home's quiet backup nudge; tap to go to Settings → Backup. [days] since the last backup, 0 when there never was one. */
 @Composable
 fun BackupBanner(days: Int, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.primaryContainer).clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.width(10.dp))
-        Text(
-            if (days == 0) tr("No backup yet") else tr("No backup for %d days").replace("%d", days.toString()),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f),
-        )
-        Text("Export", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-    }
+    QuietLine(if (days == 0) tr("No backup yet") else tr("No backup for %d days").replace("%d", days.toString()), "Export", onClick)
 }
 
 /** Addresses you checked recently that aren't saved. */
@@ -117,13 +100,16 @@ fun RecentSection(recent: List<Pair<String, Long>>, onOpen: (String) -> Unit, on
 /** First-run hint when there's nothing saved or checked yet. */
 @Composable
 fun EmptyHint() {
-    Text(
-        "Copy a wallet address and tap Paste & check, or scan its QR code. Save your own wallets to see them here.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 8.dp),
-    )
+    Column(Modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = Space.l), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+        BatIcon(R.drawable.ic_wallet, size = 32.dp, tint = Muted)
+        Spacer(Modifier.height(Space.m))
+        Text(
+            "Copy a wallet address and tap Paste & check, or scan its QR code. Save your own wallets to see them here.",
+            style = MaterialTheme.typography.bodyMedium, color = Muted, textAlign = TextAlign.Center,
+        )
+    }
 }
+
 /** About how long an exchange takes to credit a deposit on each network (its usual confirmations). */
 private val CREDIT_MINUTES = mapOf("Tron" to 1, "BSC" to 1, "Solana" to 1, "TON" to 1, "Aptos" to 1, "Ethereum" to 3, "Polygon" to 5)
 
@@ -141,7 +127,7 @@ fun DepositsCard(items: List<Triple<SavedAddress, String, Transfer>>) {
                 val exchange = w.group.ifBlank { w.name }
                 val ready = now - t.time >= (CREDIT_MINUTES[net] ?: 3) * 60_000L
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    if (ready) Text("✓", color = InGreen, fontWeight = FontWeight.Bold, modifier = Modifier.width(24.dp))
+                    if (ready) BatIcon(R.drawable.ic_check, tint = InGreen, modifier = Modifier.padding(end = 4.dp))
                     else BatSpinner(Modifier.padding(end = 8.dp), size = 16.dp)
                     Column(Modifier.weight(1f)) {
                         Text(tr("Deposit to") + " $exchange · $net", fontWeight = FontWeight.Medium, maxLines = 1)
@@ -211,6 +197,7 @@ fun RecentTxSection(
                                     softWrap = false)
                             }
                         }
+                        Spacer(Modifier.width(Space.s))
                         // In your chosen currency; the coin amount is on the transaction's page.
                         Text((if (t.incoming) "+" else "−") + hideable(transferValue(t.amount, t.symbol)),
                             fontWeight = FontWeight.SemiBold, color = if (t.incoming) InGreen else OutRed)
