@@ -25,7 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +34,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -247,21 +247,29 @@ internal fun SettingsTab(
         // Without it the phone pauses Batwallet in the background and alerts come late, or only when it's opened.
         if (on && !Alerts.ignoresBatteryLimits(context)) Alerts.askToIgnoreBatteryLimits(context)
     }
+    // Refused for good, Android shows no question at all: say why nothing happened, and open the page to change it.
+    fun explainRefusal() {
+        android.widget.Toast.makeText(context, tr("Allow notifications for Batwallet here, then switch it on again."), android.widget.Toast.LENGTH_LONG).show()
+        runCatching {
+            context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
+        }
+    }
     val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         setAlerts(granted)
+        if (!granted) explainRefusal()
     }
 
     fun setDaily(on: Boolean) { daily = on; store.dailySummary = on; runCatching { Alerts.apply(context) } }
     val askForSummary = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         setDaily(granted)
-        // Refused for good, Android shows no question at all: say why nothing happened.
-        if (!granted) android.widget.Toast.makeText(context, tr("Allow notifications for Batwallet in the phone's settings first."),
-            android.widget.Toast.LENGTH_LONG).show()
+        if (!granted) explainRefusal()
     }
 
     var open by rememberSaveable { mutableStateOf<String?>(null) }
-    // A section's sheet is a window: one restored while the app is locked would sit above the lock screen.
-    LaunchedEffect(locked) { if (locked) open = null }
+    // A section's sheet is a window that would sit above the lock screen, so it goes while the app is locked and comes back
+    // after: choosing a backup file locks the app, and its result has to be seen.
+    val shown = if (locked) null else open
     fun toggle(id: String) { open = if (open == id) null else id }
     // Arrived from Home's "Update available": open Updates straight away.
     LaunchedEffect(SelfUpdate.openInSettings) {
@@ -276,12 +284,12 @@ internal fun SettingsTab(
         // The theme first, as a segmented control: System / Dark / OLED / Light.
         Segmented(ThemeMode.entries.map { tr(it.label) }, ThemeMode.entries.indexOf(themeMode)) { onThemeChange(ThemeMode.entries[it]) }
         SettingsSection("General") {
-        SettingGroup("Language", (LANGUAGES.firstOrNull { it.first == I18n.lang } ?: LANGUAGES.first()).second, open == "lang", { toggle("lang") }) {
+        SettingGroup("Language", (LANGUAGES.firstOrNull { it.first == I18n.lang } ?: LANGUAGES.first()).second, shown == "lang", { toggle("lang") }) {
             LANGUAGES.forEach { (code, label) ->
                 RadioRow(I18n.lang == code, label) { I18n.lang = code; store.language = code }
             }
         }
-        SettingGroup("Currency", fiat.label, open == "currency", { toggle("currency") }) {
+        SettingGroup("Currency", fiat.label, shown == "currency", { toggle("currency") }) {
             // USDT first; the usual currencies below it.
             RadioRow(fiat == Fiat.USDT, Fiat.USDT.label) { pickCurrency(Fiat.USDT) }
             Label("Other currencies")
@@ -294,7 +302,7 @@ internal fun SettingsTab(
         SettingGroup(
             "Notifications",
             if (!alerts) tr("Off") else tr(if (instant) "Instant" else "Battery saver") + (if (daily) " · " + tr("Daily summary") else ""),
-            open == "alerts", { toggle("alerts") },
+            shown == "alerts", { toggle("alerts") },
         ) {
             SwitchRow("Payment alerts", null, alerts) { on ->
                 if (on && Build.VERSION.SDK_INT >= 33 && !Alerts.canNotify(context)) {
@@ -383,7 +391,7 @@ internal fun SettingsTab(
         SettingGroup(
             "Security",
             tr(if (lockEnabled && lockAvailable) "On" else "Off"),
-            open == "lock", { toggle("lock") },
+            shown == "lock", { toggle("lock") },
         ) {
             SwitchRow(
                 "Fingerprint lock",
@@ -407,7 +415,7 @@ internal fun SettingsTab(
             saved.isNotEmpty() -> tr("No backup yet")
             else -> tr("Export or import")
         }
-        SettingGroup("Backup", backupSummary, open == "backup", { toggle("backup") }) {
+        SettingGroup("Backup", backupSummary, shown == "backup", { toggle("backup") }) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
                 SecondaryButton("Export", { askExport = true }, Modifier.weight(1f), enabled = saved.isNotEmpty())
                 SecondaryButton("Import", { importer.launch(arrayOf("application/json", "text/plain", "*/*")) }, Modifier.weight(1f))
@@ -416,13 +424,13 @@ internal fun SettingsTab(
                 contentPadding = PaddingValues(0.dp)) { Text("Export all payments (CSV)") }
             backupMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
-        SettingGroup("Etherscan API key", tr(if (savedKey.isEmpty()) "Not set" else "Set"), open == "etherscan", { toggle("etherscan") }) {
+        SettingGroup("Etherscan API key", tr(if (savedKey.isEmpty()) "Not set" else "Set"), shown == "etherscan", { toggle("etherscan") }) {
             Text(
                 "Optional. A free key from etherscan.io gives complete, instant history on Ethereum. Its free plan doesn't cover BSC, Polygon, Arbitrum or Base; those use free sources either way.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             OutlinedTextField(
-                value = keyText, onValueChange = { keyText = it.trim() }, singleLine = true, label = { Text("API key") },
+                value = keyText, onValueChange = { keyText = it.trim() }, singleLine = true, label = { Text("API key") }, keyboardOptions = CodeKeys,
                 textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             )
@@ -431,13 +439,13 @@ internal fun SettingsTab(
                 if (savedKey.isNotEmpty()) TextButton(onClick = { keyText = ""; store.etherscanKey = ""; etherscanKey = ""; savedKey = "" }) { Text("Clear") }
             }
         }
-        SettingGroup("TronGrid API key", tr(if (tronSaved.isEmpty()) "Not set" else "Set"), open == "trongrid", { toggle("trongrid") }) {
+        SettingGroup("TronGrid API key", tr(if (tronSaved.isEmpty()) "Not set" else "Set"), shown == "trongrid", { toggle("trongrid") }) {
             Text(
                 "Optional. Without a key TronGrid allows little and sometimes refuses, so Tron history and payment details can be late. A free key from trongrid.io lifts that.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             OutlinedTextField(
-                value = tronText, onValueChange = { tronText = it.trim() }, singleLine = true, label = { Text("API key") },
+                value = tronText, onValueChange = { tronText = it.trim() }, singleLine = true, label = { Text("API key") }, keyboardOptions = CodeKeys,
                 textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             )
@@ -456,37 +464,32 @@ internal fun SettingsTab(
             val hideMask = if (showPw) androidx.compose.ui.text.input.VisualTransformation.None
                 else androidx.compose.ui.text.input.PasswordVisualTransformation()
             val eye: @Composable () -> Unit = { TextButton(onClick = { showPw = !showPw }) { Text(if (showPw) "Hide" else "Show") } }
-            AlertDialog(
-                onDismissRequest = { if (!busy) askExport = false },
-                title = { Text("Export backup") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = pw, onValueChange = { pw = it }, singleLine = true, label = { Text("Password (optional)") },
-                            visualTransformation = hideMask, trailingIcon = eye)
-                        if (pw.isNotEmpty()) OutlinedTextField(value = pw2, onValueChange = { pw2 = it }, singleLine = true,
-                            label = { Text("Repeat password") }, isError = pw2.isNotEmpty() && pw2 != pw,
-                            visualTransformation = hideMask)
-                        Text(if (pw.isNotEmpty()) "Without this password the backup can't be opened."
-                            else "Without a password anyone with the file can read it, and your API keys are left out.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            BatSheet("Export backup", { if (!busy) askExport = false }, typed = pw.isNotEmpty(),
+                primary = if (busy) "Preparing…" else "Export", enabled = !busy && (pw.isEmpty() || pw == pw2),
+                onPrimary = {
+                    busy = true
+                    scope.launch {
+                        val json = store.exportJson(withKeys = pw.isNotEmpty())
+                        exportContent = if (pw.isEmpty()) json
+                        else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { BackupCrypto.encrypt(json, pw) }
+                        exportLocked = pw.isNotEmpty()
+                        busy = false
+                        askExport = false
+                        exporter.launch(if (pw.isEmpty()) "batwallet-backup.json" else "batwallet-backup-locked.json")
                     }
                 },
-                confirmButton = {
-                    TextButton(enabled = !busy && (pw.isEmpty() || pw == pw2), onClick = {
-                        busy = true
-                        scope.launch {
-                            val json = store.exportJson(withKeys = pw.isNotEmpty())
-                            exportContent = if (pw.isEmpty()) json
-                            else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { BackupCrypto.encrypt(json, pw) }
-                            exportLocked = pw.isNotEmpty()
-                            busy = false
-                            askExport = false
-                            exporter.launch(if (pw.isEmpty()) "batwallet-backup.json" else "batwallet-backup-locked.json")
-                        }
-                    }) { Text(if (busy) "…" else "Export") }
-                },
-                dismissButton = { TextButton(onClick = { askExport = false }, enabled = !busy) { Text("Cancel") } },
-            )
+            ) {
+                val wide = Modifier.fillMaxWidth()
+                OutlinedTextField(value = pw, onValueChange = { pw = it }, singleLine = true, label = { Text("Password (optional)") }, modifier = wide,
+                    visualTransformation = hideMask, trailingIcon = eye, keyboardOptions = PasswordKeys)
+                if (pw.isNotEmpty()) OutlinedTextField(value = pw2, onValueChange = { pw2 = it }, singleLine = true, modifier = wide,
+                    label = { Text("Repeat password") }, isError = pw2.isNotEmpty() && pw2 != pw, keyboardOptions = PasswordKeys,
+                    supportingText = { if (pw2.isNotEmpty() && pw2 != pw) Text("The passwords are different") },
+                    visualTransformation = hideMask)
+                Text(if (pw.isNotEmpty()) "Without this password the backup can't be opened."
+                    else "Without a password anyone with the file can read it, and your API keys are left out.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         lockedImport?.takeIf { !locked }?.let { text ->
             var pw by remember { mutableStateOf("") }
@@ -494,32 +497,28 @@ internal fun SettingsTab(
             var wrong by remember { mutableStateOf<String?>(null) }
             var busy by remember { mutableStateOf(false) }
             var showPw by remember { mutableStateOf(false) }
-            AlertDialog(
-                onDismissRequest = { if (!busy) lockedImport = null },
-                title = { Text("Backup password") },
-                text = {
-                    OutlinedTextField(value = pw, onValueChange = { pw = it; wrong = null }, singleLine = true, label = { Text("Password") },
-                        isError = wrong != null, supportingText = { wrong?.let { Text(it) } },
-                        visualTransformation = if (showPw) androidx.compose.ui.text.input.VisualTransformation.None
-                            else androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                        trailingIcon = { TextButton(onClick = { showPw = !showPw }) { Text(if (showPw) "Hide" else "Show") } })
-                },
-                confirmButton = {
-                    TextButton(enabled = pw.isNotEmpty() && !busy, onClick = {
-                        busy = true
-                        scope.launch {
-                            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                runCatching { BackupCrypto.decrypt(text, pw) }
-                            }
-                            busy = false
-                            val plain = result.getOrNull()
-                            if (plain != null) { lockedImport = null; restore(plain) }
-                            else wrong = if (result.exceptionOrNull() is BackupCrypto.DamagedException) "This backup file is damaged" else "Wrong password"
-                        }
-                    }) { Text(if (busy) "…" else "Open") }
-                },
-                dismissButton = { TextButton(onClick = { lockedImport = null }, enabled = !busy) { Text("Cancel") } },
-            )
+            fun openIt() {
+                if (pw.isEmpty() || busy) return
+                busy = true
+                scope.launch {
+                    val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        runCatching { BackupCrypto.decrypt(text, pw) }
+                    }
+                    busy = false
+                    val plain = result.getOrNull()
+                    if (plain != null) { lockedImport = null; restore(plain) }
+                    else wrong = if (result.exceptionOrNull() is BackupCrypto.DamagedException) "This backup file is damaged" else "Wrong password"
+                }
+            }
+            BatSheet("Backup password", { if (!busy) lockedImport = null }, primary = if (busy) "Opening…" else "Open", onPrimary = ::openIt,
+                enabled = pw.isNotEmpty() && !busy, typed = pw.isNotEmpty()) {
+                OutlinedTextField(value = pw, onValueChange = { pw = it; wrong = null }, singleLine = true, label = { Text("Password") },
+                    isError = wrong != null, supportingText = { wrong?.let { Text(it) } }, modifier = Modifier.fillMaxWidth().autoFocus(),
+                    keyboardOptions = PasswordKeys, keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { openIt() }),
+                    visualTransformation = if (showPw) androidx.compose.ui.text.input.VisualTransformation.None
+                        else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    trailingIcon = { TextButton(onClick = { showPw = !showPw }) { Text(if (showPw) "Hide" else "Show") } })
+            }
         }
         SettingsSection("Support") {
         // Updates come from the GitHub Releases page; the APK is downloaded in the browser and installed from there.
@@ -527,7 +526,7 @@ internal fun SettingsTab(
         SettingGroup(
             "Updates",
             knownNewer?.let { tr("Version") + " $it " + tr("is available") } ?: (tr("Version") + " " + BatApp.appVersion(context)),
-            open == "updates", { toggle("updates") },
+            shown == "updates", { toggle("updates") },
         ) {
             // Opening the row is the check: no second tap needed.
             var checking by remember { mutableStateOf(true) }
@@ -605,7 +604,7 @@ internal fun SettingsTab(
         SettingGroup(
             "Report a problem",
             tr(if (crash != null) "The app crashed last time" else "GitHub"),
-            open == "report", { toggle("report") },
+            shown == "report", { toggle("report") },
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
                 SecondaryButton("Report on GitHub", { reportOnGitHub(context, crash) })
@@ -665,7 +664,8 @@ private fun SettingGroup(title: String, summary: String, expanded: Boolean, onTo
         title, onToggle, value = summary,
     )
     if (expanded) {
-        ModalBottomSheet(onDismissRequest = onToggle) {
+        // Opens to its full height at once: no second pull to reach the lower options.
+        ModalBottomSheet(onDismissRequest = onToggle, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = Space.l, end = Space.l, bottom = Space.xl)) {
                 Text(tr(title), style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.padding(bottom = 12.dp))
