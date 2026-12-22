@@ -5,7 +5,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.widget.RemoteViews
-import java.math.BigDecimal
 
 /**
  * Home-screen widget: your total (your own wallets, like Home's) and what came in today. With "Hide balances" or
@@ -31,7 +30,7 @@ class TotalWidget : AppWidgetProvider() {
             fiatRate = store.currencyRate
             val hidden = store.hideBalances || Alerts.appLockOn(context, store)
             val mine = store.loadAddresses().filter { !it.contact && !it.archived && !it.onExchange }
-            val total = mine.mapNotNull { store.loadCache(it.address)?.totals?.usd }.fold(BigDecimal.ZERO, BigDecimal::add)
+            val total = worthOf(mine, store::loadCache).usd
             val midnight = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
             val today = runCatching { paymentTotals(store, midnight, Long.MAX_VALUE) }.getOrNull()
             val views = RemoteViews(context.packageName, R.layout.widget_total).apply {

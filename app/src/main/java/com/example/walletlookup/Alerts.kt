@@ -955,26 +955,6 @@ class WatchService : Service() {
     }
 }
 
-/** Payments in and out over a time span, valued in USDT: totals and how many. */
-data class PaymentTotals(val inUsd: BigDecimal, val inCount: Int, val outUsd: BigDecimal, val outCount: Int)
-
-/**
- * Your own wallets' logged payments between [from] and [to] (epoch millis): money in and money out, in USDT (coins
- * at today's price; dust and network fees left out). Exchange wallets count only what came in.
- */
-fun paymentTotals(store: Store, from: Long, to: Long): PaymentTotals {
-    var inUsd = BigDecimal.ZERO; var outUsd = BigDecimal.ZERO; var ins = 0; var outs = 0
-    for (w in store.loadAddresses().filter { !it.contact && !it.archived && knownPlatform(it.address) == null }) {
-        for (s in store.loadActivity(w.address)) {
-            if (s.time < from || s.time >= to || isCoinDust(s.amount, s.symbol)) continue
-            val usd = (if (s.symbol.uppercase().startsWith("USD")) s.amount.abs() else transferUsd(s.amount.abs(), s.symbol)) ?: continue
-            if (s.amount.signum() > 0) { inUsd += usd; ins++ }
-            else if (!w.onExchange && usd >= BigDecimal("0.5")) { outUsd += usd; outs++ }
-        }
-    }
-    return PaymentTotals(inUsd, ins, outUsd, outs)
-}
-
 /** "Mark as read" button on payment notifications: simply dismisses that notification. */
 class MarkReadReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -1014,9 +994,9 @@ class DailySummaryWorker(context: Context, params: WorkerParameters) : Coroutine
         etherscanKey = store.etherscanKey // also when only the background runs (after a reboot)
         tronGridKey = store.tronKey
         val mine = store.loadAddresses().filter { !it.contact && !it.archived && !it.onExchange }
-        val results = mine.flatMap { store.loadCache(it.address)?.results.orEmpty() }
+        val results = distinctResults(mine, store::loadCache)
         if (results.isEmpty()) return Result.success()
-        val total = mine.mapNotNull { store.loadCache(it.address)?.totals?.usd }.fold(BigDecimal.ZERO, BigDecimal::add)
+        val total = worthOf(results).usd
         val change = runCatching { dayChange(results) }.getOrNull()
         // Yesterday's payments (from midnight to midnight): what came in and went out, and how many.
         val today = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()

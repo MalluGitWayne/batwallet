@@ -487,7 +487,6 @@ private fun LockScreen(onUnlock: () -> Unit) {
     }
 }
 
-/** Networks where the wallet has funds or activity (null = unknown, check all). */
 /**
  * Recent payments, newest first, at most 30. The same payment from history and from an alert is kept once: by
  * transaction ID when both have one, else same wallet, direction, coin and amount within an hour (the history one wins).
@@ -525,6 +524,19 @@ private fun sameAlert(a: Transfer, b: Transfer): Boolean {
     return alert.time - tx.time in 0..LATE_ALERT_MS
 }
 
+/**
+ * Home's list after [address] was asked again: its old rows make way for [fresh] ones, except on the networks that
+ * didn't answer ([failed]; null: none did), whose rows stay. Losing the connection must not empty the list.
+ */
+internal fun replaceRecent(
+    current: List<Triple<String, String, Transfer>>,
+    address: String,
+    fresh: List<Triple<String, String, Transfer>>,
+    failed: Set<String>?,
+): List<Triple<String, String, Transfer>> =
+    mergeRecent((if (failed == null) current else current.filter { it.first != address || it.second in failed }) + fresh)
+
+/** Networks where the wallet has funds or activity (null = unknown, check all). */
 private fun activeNetworks(results: List<ChainResult>): Set<String>? =
     results.filter { it.active && it.error == null }.map { it.network }.toSet().ifEmpty { null }
 
@@ -640,10 +652,17 @@ private fun App(
     // Up to 30 latest payments across your wallets (Home shows 5; "See all" the rest).
     var recentTx by remember { mutableStateOf(store.loadRecentTx()) }
     // Today's incoming payments (from the payment log), worked out again whenever Home's payments change.
-    val receivedToday = remember(recentTx) {
-        val midnight = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    var todayDate by remember { mutableStateOf(java.time.LocalDate.now()) }
+    LaunchedEffect(Unit) {
+        // A new day starts at midnight, also while the app stays open.
+        while (true) { delay(60_000); todayDate = java.time.LocalDate.now() }
+    }
+    val receivedToday = remember(recentTx, saved, todayDate) {
+        val midnight = todayDate.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         runCatching { paymentTotals(store, midnight, Long.MAX_VALUE) }.getOrNull()
     }
+    // Read again when you come back from Settings, where it is switched.
+    val alertsOn = remember(tab, todayDate, recentTx) { store.alertsEnabled }
     var showMonths by remember { mutableStateOf(false) }
     // Pull-to-refresh on Home (and a payment arriving) bumps this to collect recent transactions again.
     var recentForce by remember { mutableIntStateOf(0) }
@@ -895,11 +914,10 @@ private fun App(
             }
             /**
              * This wallet's fresh rows, merged with the rest (duplicates once, newest first, 30 kept for "See all").
-             * [replace]: its history answered, so its old rows go even if nothing is left to show; when it didn't
-             * answer, the old rows stay and only what the alerts saw is added.
+             * [failed]: the networks that didn't answer (null: none did); their old rows stay ([replaceRecent]).
              */
-            fun merge(address: String, fresh: List<Triple<String, String, Transfer>>, replace: Boolean) {
-                recentTx = mergeRecent((if (replace) recentTx.filter { it.first != address } else recentTx) + fresh)
+            fun merge(address: String, fresh: List<Triple<String, String, Transfer>>, failed: Set<String>?) {
+                recentTx = replaceRecent(recentTx, address, fresh, failed)
                 store.saveRecentTx(recentTx)
             }
             val gate = kotlinx.coroutines.sync.Semaphore(4)
@@ -911,11 +929,13 @@ private fun App(
                             val hist = withTimeoutOrNull(20_000) {
                                 runCatching { history(w.address, activeNetworks(cache[w.address]?.results.orEmpty()), limit = 10) }.getOrNull()
                             }
-                            if (hist != null) recentFetched[w.address] = now to balancesOf(w)
-                            merge(w.address, entries(w, hist.orEmpty()), replace = hist != null)
+                            val failed = hist?.filter { it.error != null }?.map { it.network }?.toSet()
+                            // Asked again on the next round when nothing answered (no connection, say).
+                            if (hist != null && (hist.isEmpty() || hist.any { it.error == null })) recentFetched[w.address] = now to balancesOf(w)
+                            merge(w.address, entries(w, hist.orEmpty()), failed)
                             // Payments the alerts saw without details: look for them now, then show what was found.
                             runCatching { Alerts.resolveMissing(context, w) }
-                            merge(w.address, entries(w, hist.orEmpty()), replace = hist != null)
+                            merge(w.address, entries(w, hist.orEmpty()), failed)
                         } finally {
                             gate.release()
                         }
@@ -930,7 +950,7 @@ private fun App(
         // Not while wallets are syncing (each one finishing would restart it): it runs once they're all done.
         if (syncing.isNotEmpty()) return@LaunchedEffect
         todayChange = try {
-            dayChange(saved.filter { !it.contact && !it.archived && !it.onExchange }.flatMap { cache[it.address]?.results.orEmpty() })
+            dayChange(distinctResults(saved.filter { !it.contact && !it.archived && !it.onExchange }) { cache[it] })
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -1203,6 +1223,7 @@ private fun App(
             when (page) {
                 0 -> HomeTab(
                     receivedToday = receivedToday,
+                    alertsOn = alertsOn,
                     onOpenMonths = { showMonths = true },
                     onOpenUpdate = { SelfUpdate.openInSettings = true; tab = TAB_SETTINGS },
                     backupDue = backupDue,
@@ -1519,6 +1540,7 @@ private fun App(
 private fun HomeTab(
     /** Payments that came in today, for the Total card; tapping it opens the monthly summary. */
     receivedToday: PaymentTotals?,
+    alertsOn: Boolean,
     onOpenMonths: () -> Unit,
     saved: List<SavedAddress>,
     cache: Map<String, Cached>,
@@ -1597,7 +1619,7 @@ private fun HomeTab(
             } else {
             item(key = "total") {
                 TotalHeader(saved.filter { !it.contact && !it.archived && !it.onExchange }, cache, syncing, dayChange, onToggleHidden,
-                    receivedToday, onOpenMonths)
+                    receivedToday, alertsOn, onOpenMonths)
             }
             // A newer version found by the daily check (or by Settings): one small line, tap to update.
             if (newer != null) item(key = "updateBanner") { UpdateBanner(newer, onOpenUpdate) }
@@ -1789,13 +1811,15 @@ private fun TotalHeader(
     onToggleHidden: () -> Unit,
     /** What came in today (logged payments), and opens the monthly summary. */
     receivedToday: PaymentTotals? = null,
+    /** Payments are only logged while payment alerts are on; without them "nothing today" can't be known. */
+    alertsOn: Boolean = true,
     onOpenMonths: () -> Unit = {},
 ) {
     // While balances load, a gold light sweeps along the card's bottom edge, fading in and out with the update.
     val busy = syncing.isNotEmpty()
     val sweepAlpha by animateFloatAsState(if (busy) 1f else 0f, tween(400), label = "sweep")
     val known = saved.mapNotNull { cache[it.address] }
-    val usd = known.mapNotNull { it.totals.usd }.fold(BigDecimal.ZERO, BigDecimal::add)
+    val total = remember(saved, cache) { worthOf(saved) { cache[it] } }
     // A card like the others in the theme (no fixed dark block in Light): a small gold "Total" header, the total,
     // and today's change as a green or red pill.
     Box(
@@ -1806,12 +1830,15 @@ private fun TotalHeader(
         Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
             CardHeader(tr("Total"), Icons.Filled.Home, TabAccent.Home)
             Text(
-                if (saved.isEmpty()) money(BigDecimal.ZERO) else if (known.isEmpty()) "…" else hideable(money(usd)),
+                if (saved.isEmpty()) money(BigDecimal.ZERO) else if (known.isEmpty()) "…" else hideable(money(total.usd)),
                 style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(top = 4.dp),
             )
+            if (total.incomplete) {
+                Text("A coin's price is unavailable, so this isn't everything.", style = MaterialTheme.typography.bodySmall, color = Muted)
+            }
             change?.takeIf { known.isNotEmpty() }?.let { ch ->
                 val up = ch.usd.signum() >= 0
                 val sign = if (up) "+" else "−"
@@ -1837,7 +1864,8 @@ private fun TotalHeader(
                 ) {
                     Text(tr("Received today") + " ", style = MaterialTheme.typography.labelLarge, color = Muted)
                     Text(
-                        if (r.inCount == 0) "—" else "+" + hideable(money(r.inUsd)) + " (" + r.inCount + ")",
+                        if (r.inCount == 0) (if (alertsOn) "—" else tr("needs payment alerts"))
+                        else "+" + hideable(money(r.inUsd)) + " (" + r.inCount + ")",
                         style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
                         color = if (r.inCount == 0) Muted else UpGreen, translate = false,
                     )
@@ -1882,7 +1910,8 @@ private fun BalanceCard(
                 TextButton(onClick = { revealed = true }, contentPadding = PaddingValues(0.dp)) { Text("Show anyway") }
                 return@Column
             }
-            Text(hideable(money(totalsOf(ok).usd)), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+            // No network answered: the balance isn't known, which is not the same as zero.
+            Text(if (ok.isEmpty()) "—" else hideable(money(totalsOf(ok).usd)), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
             // Scope: what this number is (and isn't) for exchange addresses.
             if (exchange) {
                 Text("On-chain balance of this address only", style = MaterialTheme.typography.labelSmall,
@@ -2000,7 +2029,7 @@ private fun WalletsTab(
     val groups = mine.map { it.group }.filter { it.isNotBlank() }.distinct().sorted()
     val archivedCount = saved.count { it.archived }
     fun usd(list: List<SavedAddress>) =
-        list.filter { !it.onExchange }.mapNotNull { cache[it.address]?.totals?.usd }.fold(BigDecimal.ZERO, BigDecimal::add)
+        worthOf(list.filter { !it.onExchange }) { cache[it] }.usd
     /** Pinned first (in their own order), then the rest by the chosen sort. */
     fun ordered(list: List<SavedAddress>): List<SavedAddress> {
         val sorted = when (sort) {
@@ -2038,6 +2067,8 @@ private fun WalletsTab(
     // Grouped and sorted once per change of what goes in, not on every frame (a drag redraws many times a second).
     val pages = remember(saved, cache, sort, query, showArchived, hideSmall, groupOrder) { listOf(page(false), page(true)) }
     val current = pages[subPage]
+    // Everything on this page, also what a search or "Hide balances under $1" leaves out of the list.
+    val pageTotal = remember(saved, cache, showContacts) { usd(saved.filter { it.contact == showContacts && !it.archived }) }
 
     /**
      * Dragging while sorted by value or name first makes what's on screen your own order, then moves from there.
@@ -2076,7 +2107,7 @@ private fun WalletsTab(
                     Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable(onClick = onToggleHidden)) {
                         Text(if (showContacts) "Contacts" else "Total balance", style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                        Text(hideable(money(usd(current.shown.filter { !it.archived }))), style = MaterialTheme.typography.headlineMedium,
+                        Text(hideable(money(pageTotal)), style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Bold)
                     }
                     run {
@@ -2579,8 +2610,11 @@ private fun WalletDialog(
     val type = detect(addr)
     val fullAddr = if (type == AddrType.EVM) withNet(rawAddress(addr), net) else addr
     val duplicate = existing.firstOrNull { w ->
-        w.address != initial.address && rawAddress(w.address).equals(rawAddress(fullAddr), true) && netOf(w.address) == netOf(fullAddr)
+        w.address != initial.address && accountKey(w.address) == accountKey(fullAddr) && netOf(w.address) == netOf(fullAddr)
     }
+    // The same address for all networks and for one of them: allowed (its payments can alert differently), but said.
+    val overlap = if (duplicate != null || contact || type == null) null
+        else existing.firstOrNull { !it.contact && it.address != initial.address && overlaps(it.address, fullAddr) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -2631,6 +2665,10 @@ private fun WalletDialog(
                     Text(tr("Already saved as") + " " + walletLabel(it), color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall)
                 }
+                overlap?.let {
+                    Text(tr("Also part of") + " " + walletLabel(it) + ". " + tr("Its money is counted once in your total."),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
+                }
                 OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Note (optional)") }, maxLines = 3)
                 if (!contact) SwitchRow("Mute alerts", "Still refreshed and logged, never notifies", muted) { muted = it }
                 if (!contact && !muted) SwitchRow("Silent alerts", "Notifies without sound or vibration", silent) { silent = it }
@@ -2678,8 +2716,8 @@ private fun RadioRow(selected: Boolean, title: String, subtitle: String? = null,
 
 private val LOCK_TIMES = listOf(0 to "Every time", 60 to "1 min", 120 to "2 min", 180 to "3 min", 300 to "5 min")
 
-/** A saved address as a key for "same wallet?": 0x addresses ignore letter case, others don't. */
-internal fun sameKey(address: String): String = if (rawAddress(address).startsWith("0x")) address.lowercase() else address
+/** A saved address as a key for "same wallet?": 0x addresses ignore letter case, TON's forms are one ([accountKey]). */
+internal fun sameKey(address: String): String = accountKey(address) + netOf(address)?.let { "@" + it.lowercase() }.orEmpty()
 
 @Composable
 private fun SettingsTab(
@@ -3397,6 +3435,8 @@ private fun MonthsDialog(store: Store, onDismiss: () -> Unit) {
                         }
                     }
                 }
+                if (!store.alertsEnabled) Text("Payment alerts are off, so new payments aren't counted here.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 Text("From the payments Batwallet logged for your wallets (not contacts or exchanges' own wallets).",
                     style = MaterialTheme.typography.bodySmall, color = Muted)
             }

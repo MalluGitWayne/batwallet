@@ -240,7 +240,7 @@ private fun ruleFor(a: String): AddrRule? {
 }
 
 /** The address as the network's services expect it: lower case for the formats matched case-blind (bech32, cashaddr, NEAR names). */
-private fun apiAddress(raw: String): String {
+internal fun apiAddress(raw: String): String {
     val a = rawAddress(raw)
     return if (ruleFor(a)?.lower == true) a.lowercase() else a
 }
