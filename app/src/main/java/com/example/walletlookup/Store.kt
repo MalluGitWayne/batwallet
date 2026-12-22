@@ -44,6 +44,20 @@ data class Seen(
     val to: String? = null,
 )
 
+/** The saved list from its stored text: every entry that can be read, and whether something couldn't. */
+internal fun readSaved(text: String): Pair<List<SavedAddress>, Boolean> {
+    val arr = runCatching { JSONArray(text) }.getOrNull() ?: return emptyList<SavedAddress>() to true
+    val list = (0 until arr.length()).mapNotNull { i ->
+        runCatching {
+            val o = arr.getJSONObject(i)
+            SavedAddress(o.getString("name"), o.getString("address"), o.optString("group", ""),
+                o.optBoolean("contact", false), o.optBoolean("pinned", false), o.optString("platform", ""), o.optString("note", ""),
+                o.optBoolean("archived", false), o.optBoolean("muted", false), o.optBoolean("silent", false))
+        }.getOrNull()
+    }
+    return list.map(::foldered) to (list.size < arr.length())
+}
+
 /** Reads a backup made by [Store.exportJson] (also accepts a bare JSON array of wallets). */
 fun parseBackup(json: String): List<SavedAddress> {
     val t = json.trim()
@@ -118,13 +132,11 @@ class Store(context: Context) {
     private val appContext: Context = context.applicationContext ?: context
 
     fun loadAddresses(): List<SavedAddress> {
-        val arr = JSONArray(prefs.getString("addresses", "[]"))
-        return (0 until arr.length()).map {
-            val o = arr.getJSONObject(it)
-            SavedAddress(o.getString("name"), o.getString("address"), o.optString("group", ""),
-                o.optBoolean("contact", false), o.optBoolean("pinned", false), o.optString("platform", ""), o.optString("note", ""),
-            o.optBoolean("archived", false), o.optBoolean("muted", false), o.optBoolean("silent", false))
-        }.map(::foldered)
+        val text = prefs.getString("addresses", "[]") ?: "[]"
+        val (list, damaged) = readSaved(text)
+        // Never crash on it, and never lose it either: the text as it was is put aside before anything saves over it.
+        if (damaged && prefs.getString("addresses_damaged", null) != text) prefs.edit().putString("addresses_damaged", text).apply()
+        return list
     }
 
     fun saveAddresses(list: List<SavedAddress>) {
@@ -141,6 +153,7 @@ class Store(context: Context) {
         // never happened. Its first check records fresh starting balances.
         list.map { it.address }.filter { it !in before }.forEach { edit.remove("snap:$it").remove("snapat:$it").remove("activity:$it") }
         edit.apply()
+        TotalWidget.refresh(appContext) // a deleted or archived wallet leaves its total at once
     }
 
     /** When a backup was last exported, and when the wallet list last changed (for the backup reminder). */
