@@ -231,6 +231,7 @@ internal fun HomeTab(
                         Text(
                             savedWallet?.let(::walletLabel) ?: addressNames.labelFor(address, netOf(address)) ?: labelOf(address),
                             translate = false, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() },
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
                         )
                         if (savedWallet != null) Text(labelOf(address), style = MaterialTheme.typography.bodyMedium, color = Muted)
                         savedWallet?.note?.takeIf { it.isNotBlank() }?.let {

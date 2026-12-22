@@ -114,6 +114,8 @@ internal fun SettingsTab(
     var savedKey by remember { mutableStateOf(store.etherscanKey) }
     var tronText by remember { mutableStateOf(store.tronKey) }
     var tronSaved by remember { mutableStateOf(store.tronKey) }
+    // A key can't be read back anywhere in the app, so clearing it asks first.
+    var clearKey by remember { mutableStateOf<(() -> Unit)?>(null) }
     val scope = rememberCoroutineScope()
     // Switching currency: its exchange rate loads first; the old currency stays until it has.
     // The currency whose rate is loading (shown on its row).
@@ -436,7 +438,7 @@ internal fun SettingsTab(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
                 SecondaryButton("Save", { store.etherscanKey = keyText; etherscanKey = keyText; savedKey = keyText }, enabled = keyText != savedKey)
-                if (savedKey.isNotEmpty()) TextButton(onClick = { keyText = ""; store.etherscanKey = ""; etherscanKey = ""; savedKey = "" }) { Text("Clear") }
+                if (savedKey.isNotEmpty()) TextButton(onClick = { clearKey = { keyText = ""; store.etherscanKey = ""; etherscanKey = ""; savedKey = "" } }) { Text("Clear") }
             }
         }
         SettingGroup("TronGrid API key", tr(if (tronSaved.isEmpty()) "Not set" else "Set"), shown == "trongrid", { toggle("trongrid") }) {
@@ -451,9 +453,12 @@ internal fun SettingsTab(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
                 SecondaryButton("Save", { store.tronKey = tronText; tronGridKey = tronText; tronSaved = tronText }, enabled = tronText != tronSaved)
-                if (tronSaved.isNotEmpty()) TextButton(onClick = { tronText = ""; store.tronKey = ""; tronGridKey = ""; tronSaved = "" }) { Text("Clear") }
+                if (tronSaved.isNotEmpty()) TextButton(onClick = { clearKey = { tronText = ""; store.tronKey = ""; tronGridKey = ""; tronSaved = "" } }) { Text("Clear") }
             }
         }
+        }
+        clearKey?.takeIf { !locked }?.let { clear ->
+            ConfirmDelete(tr("Clear the API key?"), "You'll have to paste it again to use it.", { clearKey = null }, "Clear") { clear(); clearKey = null }
         }
         if (askExport) {
             var pw by remember { mutableStateOf("") }

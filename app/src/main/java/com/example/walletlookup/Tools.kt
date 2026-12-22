@@ -229,7 +229,7 @@ fun SendCheckDialog(onOpen: (String) -> Unit, onDismiss: () -> Unit) {
     LaunchedEffect(Unit) { if (detect(oneAddress(input)) != null) check() }
     val valid = detect(oneAddress(input)) != null
     val done = lines != null && valid
-    BatSheet("Check before sending", onDismiss, typed = input.isNotEmpty() && lines == null,
+    BatSheet("Check before sending", onDismiss, typed = input.isNotEmpty() && !done,
         primary = if (done) "Open" else "Check", onPrimary = { if (done) onOpen(oneAddress(input)) else check() },
         enabled = !busy && input.isNotBlank(),
         secondary = if (done && incomplete) "Retry" else null, onSecondary = { if (!busy) check() },

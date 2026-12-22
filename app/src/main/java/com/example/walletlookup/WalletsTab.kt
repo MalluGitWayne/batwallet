@@ -339,6 +339,7 @@ internal fun WalletsTab(
                                     // A dot in the folder's colour: the exchange's or wallet app's brand colour, else its own.
                                     Box(Modifier.size(10.dp).clip(androidx.compose.foundation.shape.CircleShape).background(folderColor(group)))
                                     Spacer(Modifier.width(8.dp))
+                                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         group.ifBlank { tr("Other") },
                                         translate = false,
@@ -359,7 +360,7 @@ internal fun WalletsTab(
                                             }
                                         }
                                     }
-                                    Spacer(Modifier.weight(0.01f))
+                                    }
                                     Text(if (wallets.isNotEmpty() && wallets.all { it.onExchange }) "Exchange" else hideable(money(usd(wallets.filter { !it.archived }))), style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
