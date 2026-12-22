@@ -13,20 +13,23 @@
         android:id="@+id/widget_label"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:fontFamily="sans-serif-medium"
         android:text="Batwallet"
-        android:textColor="#FFC83D"
-        android:textSize="13sp"
-        android:textStyle="bold" />
+        android:textColor="@color/widget_gold"
+        android:textSize="13sp" />
 
     <TextView
         android:id="@+id/widget_total"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:autoSizeMaxTextSize="28sp"
+        android:autoSizeMinTextSize="14sp"
+        android:autoSizeTextType="uniform"
+        android:gravity="center_vertical"
         android:layout_marginTop="2dp"
         android:maxLines="1"
         android:text="—"
-        android:textColor="#F2F2F7"
-        android:textSize="24sp"
+        android:textColor="@color/widget_ink"
         android:textStyle="bold" />
 
     <TextView
@@ -35,6 +38,6 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
         android:maxLines="1"
-        android:textColor="#98989F"
+        android:textColor="@color/widget_muted"
         android:textSize="13sp" />
 </LinearLayout>

@@ -9,18 +9,26 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -37,16 +45,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -290,13 +300,99 @@ fun Notice(
     }
 }
 
-/** A small white symbol on a coloured rounded square, like iPhone Settings rows. Either [icon] or [glyph]. */
+/** Side margins that keep a page a readable column in the middle of a tablet or a phone held sideways. */
+fun pageSide(width: Dp): Dp = maxOf(Space.m, (width - PageWidth) / 2)
+
+/** The top of a page you came to: where Back leads on the left, what you can do on the right. */
 @Composable
-fun IconTile(color: Color, icon: ImageVector? = null, glyph: String? = null) {
-    Box(Modifier.size(30.dp).clip(Radius.s).background(color), contentAlignment = Alignment.Center) {
-        if (icon != null) Icon(icon, null, tint = Color.White, modifier = Modifier.size(18.dp))
-        else if (glyph != null) Text(glyph, color = Color.White, style = MaterialTheme.typography.titleSmall, translate = false)
+fun BackRow(label: String, onBack: () -> Unit, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.heightIn(min = TapSize).clip(Radius.s).clickable(role = Role.Button, onClick = onBack).padding(end = Space.s),
+            verticalAlignment = Alignment.CenterVertically) {
+            BatIcon(R.drawable.ic_chevron_left, size = 24.dp, tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.offset(x = (-6).dp)) // its line sits on the page's left edge
+            Text(label, color = MaterialTheme.colorScheme.primary)
+        }
+        Spacer(Modifier.weight(1f))
+        actions()
     }
+}
+
+/** An icon on its own that you can tap; [label] is what a screen reader says. */
+@Composable
+fun IconAction(@DrawableRes icon: Int, label: String, onClick: () -> Unit, tint: Color = MaterialTheme.colorScheme.onSurface) {
+    IconButton(onClick = onClick, modifier = Modifier.size(TapSize)) { BatIcon(icon, label, size = 22.dp, tint = tint) }
+}
+
+/** A rounded panel that rows sit in. */
+@Composable
+fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth().clip(Radius.l).background(MaterialTheme.colorScheme.surfaceContainer), content = content)
+}
+
+/** The corners of row [i] of [n] in a list drawn as one panel. */
+fun panelShape(i: Int, n: Int): RoundedCornerShape {
+    val top = if (i == 0) 20.dp else 0.dp
+    val bottom = if (i == n - 1) 20.dp else 0.dp
+    return RoundedCornerShape(top, top, bottom, bottom)
+}
+
+/** The small grey title above a panel. */
+@Composable
+fun GroupLabel(text: String, modifier: Modifier = Modifier) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = Muted,
+        modifier = modifier.padding(start = Space.m, top = Space.l, bottom = Space.s).semantics { heading() })
+}
+
+/** A row that opens something: icon, title, an optional value, and a chevron. */
+@Composable
+fun NavRow(@DrawableRes icon: Int, title: String, onClick: () -> Unit, value: String? = null) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp).padding(horizontal = Space.m, vertical = Space.s),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BatIcon(icon, size = 22.dp, tint = MaterialTheme.colorScheme.onSurface)
+        Spacer(Modifier.width(Space.m))
+        // Large text: the value goes under the title instead of squeezing it.
+        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+            Text(title, modifier = Modifier.padding(end = Space.s))
+            if (value != null) Text(value, style = MaterialTheme.typography.bodyMedium, color = Muted, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, translate = false)
+        }
+        Spacer(Modifier.width(Space.s))
+        BatIcon(R.drawable.ic_chevron_right, size = 18.dp, tint = Muted)
+    }
+}
+
+/** A pop-up menu: a step lighter than the panels it opens over, so its edges show. */
+@Composable
+fun BatMenu(open: Boolean, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    DropdownMenu(open, onDismiss, shape = Radius.m, content = content,
+        containerColor = if (LocalPalette.current.isLight) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceVariant)
+}
+
+/** One line of a menu. [checked]: an option that is on or off, with a tick in the icon's place while on. */
+@Composable
+fun MenuItem(text: String, @DrawableRes icon: Int? = null, checked: Boolean? = null, danger: Boolean = false, onClick: () -> Unit) {
+    val ink = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    DropdownMenuItem(
+        text = { Text(text, color = ink) },
+        leadingIcon = {
+            if (icon != null) BatIcon(icon, tint = ink)
+            else if (checked == true) BatIcon(R.drawable.ic_check, tint = MaterialTheme.colorScheme.primary)
+            else Spacer(Modifier.size(20.dp))
+        },
+        onClick = onClick,
+        modifier = if (checked != null) Modifier.semantics { selected = checked } else Modifier,
+    )
+}
+
+/** A neutral button for anything that isn't the screen's main action. */
+@Composable
+fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    Button(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = TapSize), shape = Radius.m,
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface),
+    ) { Text(text, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center) }
 }
 
 /** iOS-style segmented control: a grey track with the chosen option on a raised pill. */
@@ -310,7 +406,7 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
             Box(
                 Modifier.weight(1f).clip(Radius.s)
                     .background(if (i == selected) thumb else Color.Transparent)
-                    .selectable(selected = i == selected, role = Role.Tab) { onSelect(i) }.padding(vertical = 8.dp),
+                    .selectable(selected = i == selected, role = Role.Tab) { onSelect(i) }.heightIn(min = 44.dp).padding(horizontal = 2.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(

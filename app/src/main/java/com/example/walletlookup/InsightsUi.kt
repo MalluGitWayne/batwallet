@@ -1,9 +1,11 @@
 package com.example.walletlookup
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,7 +23,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
@@ -39,15 +40,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.math.BigDecimal
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -205,7 +209,7 @@ private fun SafetyProblems(problems: List<Pair<String, String>>, retrying: Boole
 /** Title of the activity check's "never used" caution; that caution keeps the plain "New or unused address" headline. */
 private const val NO_ACTIVITY_TITLE = "No stablecoin transfers found"
 
-private fun levelIcon(level: Level) = when (level) {
+internal fun levelIcon(level: Level) = when (level) {
     Level.GOOD -> R.drawable.ic_check
     Level.INFO -> R.drawable.ic_info
     Level.WARN -> R.drawable.ic_triangle_alert
@@ -214,7 +218,7 @@ private fun levelIcon(level: Level) = when (level) {
 
 /** One colour per check level: green clean, amber caution, red danger, grey for plain information. */
 @Composable
-private fun levelColor(level: Level): Color = when (level) {
+internal fun levelColor(level: Level): Color = when (level) {
     Level.GOOD -> InGreen
     Level.WARN -> Caution
     Level.BAD -> MaterialTheme.colorScheme.error
@@ -345,56 +349,63 @@ fun HistoryScreen(
     BackHandler(onBack = onClose)
 
     Scaffold { pad ->
-        Column(Modifier.fillMaxSize().padding(pad)) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onClose) { Text("← Back") }
-                Column(Modifier.weight(1f)) {
-                    Text(name ?: "Transaction history", translate = name == null, style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(short(rawAddress(address)) + " · " + labelOf(address),
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+        BoxWithConstraints(Modifier.fillMaxSize().padding(pad)) {
+        val side = pageSide(maxWidth)
+        Column(Modifier.fillMaxSize()) {
+            BackRow("Back", onClose, Modifier.padding(horizontal = side)) {
                 val loaded = data
                 if (loaded != null && loaded.any { it.items.isNotEmpty() }) {
-                    TextButton(onClick = { shareHistoryCsv(context, name, address, loaded) }) { Text("Export") }
+                    IconAction(R.drawable.ic_download, "Export history", { shareHistoryCsv(context, name, address, loaded) }, tint = MaterialTheme.colorScheme.primary)
                 }
                 explorerUrl(address)?.let { url ->
-                    TextButton(onClick = { openInBrowser(context, url) }) { Text("Explorer") }
+                    IconAction(R.drawable.ic_external_link, "Open in blockchain explorer", { openInBrowser(context, url) }, tint = MaterialTheme.colorScheme.primary)
                 }
             }
-            HorizontalDivider()
             BatPullToRefresh(isRefreshing = loading, onRefresh = { reload++ }, modifier = Modifier.fillMaxSize()) {
                 LazyColumn(
                     Modifier.fillMaxSize(),
                     state = listState,
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(start = side, end = side, bottom = Space.l),
                 ) {
+                    item(key = "title") {
+                        Text("History", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
+                        Text(listOfNotNull(name, short(rawAddress(address)), labelOf(address).takeIf { it != name }).joinToString(" · "),
+                            style = MaterialTheme.typography.bodyMedium, color = Muted, translate = false)
+                    }
                     val d = data
                     if (d == null) {
                         item {
-                            if (loading) Row(verticalAlignment = Alignment.CenterVertically) {
-                                BatSpinner(size = 18.dp)
-                                Spacer(Modifier.width(12.dp))
-                                Text("Loading transfers…")
-                            } else {
-                                Text("Couldn't load history.")
-                                TextButton(onClick = { reload++ }, contentPadding = PaddingValues(0.dp)) { Text("Retry") }
+                            Column(Modifier.fillMaxWidth().padding(vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(Space.m)) {
+                                if (loading) {
+                                    BatSpinner(size = 28.dp)
+                                    Text("Loading transfers…", color = Muted)
+                                } else {
+                                    BatIcon(R.drawable.ic_triangle_alert, size = 28.dp, tint = Caution)
+                                    Text("Couldn't load history.", color = Muted)
+                                    SecondaryButton("Retry", { reload++ })
+                                }
                             }
                         }
                     } else {
                         val shown = d.filter { it.items.isNotEmpty() || it.error != null || it.note != null }
                         val quiet = d.filter { it.items.isEmpty() && it.error == null && it.note == null }
                         if (shown.isEmpty()) {
-                            item { Text("No transfers found.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            item {
+                                Column(Modifier.fillMaxWidth().padding(vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(Space.m)) {
+                                    BatIcon(R.drawable.ic_history, size = 28.dp, tint = Muted)
+                                    Text("No transfers found.", color = Muted)
+                                }
+                            }
                         }
                         shown.forEach { h ->
                             item(key = "h:${h.network}") {
-                                Spacer(Modifier.height(4.dp))
+                                Column(Modifier.padding(top = Space.l, bottom = Space.s)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    NetworkIcon(h.network, 22.dp)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(h.network, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    NetworkIcon(h.network, 24.dp)
+                                    Spacer(Modifier.width(Space.s))
+                                    Text(h.network, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
                                 }
                                 balances.firstOrNull { it.network == h.network && it.error == null }?.let { NetworkBalance(it) }
                                 h.error?.let { err ->
@@ -413,15 +424,17 @@ fun HistoryScreen(
                                 h.note?.let {
                                     Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
+                                }
                             }
-                            itemsIndexed(h.items, key = { i, _ -> "${h.network}:$i" }) { _, t ->
-                                TransferRow(t, h.network, names, onClick = { selected = h.network to t })
+                            itemsIndexed(h.items, key = { i, _ -> "${h.network}:$i" }) { i, t ->
+                                TransferRow(t, h.network, names, panelShape(i, h.items.size), onClick = { selected = h.network to t })
                             }
                         }
                         if (shown.isNotEmpty() && quiet.isNotEmpty()) {
                             item {
                                 Text(tr("No transfers on:") + " " + quiet.joinToString(", ") { it.network },
-                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = Space.m))
                             }
                         }
                     }
@@ -442,11 +455,11 @@ fun HistoryScreen(
                     val unmatched = seen.filter { s -> !isCoinDust(s.amount, s.symbol) && d.orEmpty().none { h -> h.network == s.network && h.items.any { sameTransfer(it, s) } } }
                     if (unmatched.isNotEmpty()) {
                         item(key = "seen") {
-                            Spacer(Modifier.height(12.dp))
-                            Text("Detected by payment alerts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("Detected by payment alerts", style = MaterialTheme.typography.titleLarge,
+                                modifier = Modifier.padding(top = Space.l, bottom = Space.s).semantics { heading() })
                         }
-                        itemsIndexed(unmatched, key = { i, _ -> "s:$i" }) { _, s ->
-                            SeenRow(s, onClick = {
+                        itemsIndexed(unmatched, key = { i, _ -> "s:$i" }) { i, s ->
+                            SeenRow(s, panelShape(i, unmatched.size), onClick = {
                                 val incoming = s.amount.signum() > 0
                                 selected = s.network to Transfer(
                                     incoming, s.amount.abs(), if (incoming) s.from else s.to, s.time, null, s.hash, s.from, s.to, s.symbol,
@@ -456,6 +469,7 @@ fun HistoryScreen(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -473,8 +487,9 @@ private fun sameTransfer(t: Transfer, s: Seen): Boolean {
 /** The address's current balance on one network: value, then its stablecoins and coin. */
 @Composable
 private fun NetworkBalance(r: ChainResult) {
-    Card(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    // Plain text, not a second panel: the transfers below are the content.
+    Row(Modifier.padding(top = Space.s)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Balance", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(hideable(money(r.usd)), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
@@ -494,13 +509,13 @@ private fun NetworkBalance(r: ChainResult) {
         }
     }
 }@Composable
-private fun TransferRow(t: Transfer, network: String, names: Map<String, String>, onClick: () -> Unit) {
+private fun TransferRow(t: Transfer, network: String, names: Map<String, String>, shape: RoundedCornerShape, onClick: () -> Unit) {
     val other = t.counterparty
     val saved = other?.let { names.labelFor(it, network) }
     val twin = other?.takeIf { saved == null }?.let(::lookalikeOf)
     val exchange = exchangeFor(other, saved)
-    Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surfaceContainer).clickable(onClick = onClick)) {
+        Row(Modifier.padding(horizontal = Space.m, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             DirectionIcon(t.symbol, t.incoming)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -512,7 +527,7 @@ private fun TransferRow(t: Transfer, network: String, names: Map<String, String>
                     }
                     Text(
                         fromTo(t.incoming, saved ?: exchange ?: other?.let(::tiny) ?: "—"),
-                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
                 // Address poisoning: looks like one of yours but isn't.
@@ -520,9 +535,7 @@ private fun TransferRow(t: Transfer, network: String, names: Map<String, String>
                     Text(tr("Lookalike of") + " " + walletLabel(it) + " · " + tr("don't copy"),
                         style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = OutRed)
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-                    NetworkIcon(network, 14.dp)
-                    Spacer(Modifier.width(5.dp))
+                Row {
                     Text(
                         listOfNotNull(
                             if (saved != null || exchange != null) other?.let(::tiny) else null,
@@ -588,103 +601,111 @@ internal fun TransactionScreen(
         if (addr.isNullOrBlank()) return
         val named = names.labelFor(addr, network)
         val tag = named ?: knownPlatform(addr)
-        Card(Modifier.fillMaxWidth().clickable { onOpenAddress(addr) }) {
-            Column(Modifier.padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr(label) + (tag?.let { " · $it" } ?: ""), style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    exchangeFor(addr, named)?.let {
-                        Spacer(Modifier.width(6.dp))
-                        ExchangeBadge(it, 16.dp)
+        // Tap to open the address and keep following the money.
+        Column(Modifier.fillMaxWidth().clickable(onClickLabel = tr("Open this address")) { onOpenAddress(addr) }.padding(Space.m)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(label, style = MaterialTheme.typography.bodySmall, color = Muted)
+                    if (tag != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                        exchangeFor(addr, named)?.let {
+                            ExchangeBadge(it, 18.dp)
+                            Spacer(Modifier.width(Space.s))
+                        }
+                        Text(tag, style = MaterialTheme.typography.titleMedium, translate = false)
                     }
+                    // Slightly tighter, so a 0x address fits on one line of most phones.
+                    Text(addr, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, letterSpacing = (-0.4).sp), translate = false)
                 }
-                Text(addr, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
-                if (tag == null) lookalikeOf(addr)?.let {
-                    Text(tr("Lookalike of") + " " + walletLabel(it) + " · " + tr("don't copy"),
-                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = OutRed)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Open this address →", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
-                    if (names.labelFor(addr, null) == null) {
-                        TextButton(onClick = { naming = addr }) { Text("Save as contact") }
-                    }
-                }
+                Spacer(Modifier.width(Space.m))
+                BatIcon(R.drawable.ic_chevron_right, size = 18.dp, tint = Muted)
             }
+            if (tag == null) lookalikeOf(addr)?.let {
+                Spacer(Modifier.height(Space.s))
+                Notice(Tone.Danger, tr("Lookalike of") + " " + walletLabel(it), "Different address made to look like yours. Don't send money to it.")
+            }
+            if (names.labelFor(addr, null) == null) TextButton(onClick = { naming = addr }, contentPadding = PaddingValues(0.dp)) { Text("Save as contact") }
         }
     }
     Scaffold { pad ->
+        BoxWithConstraints(Modifier.fillMaxSize().padding(pad)) {
+        val side = pageSide(maxWidth)
         LazyColumn(
-            Modifier.fillMaxSize().padding(pad),
-            contentPadding = PaddingValues(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = side, end = side, bottom = Space.l),
+            verticalArrangement = Arrangement.spacedBy(Space.m),
         ) {
-            item { TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) { Text("← Back") } }
             item {
-                Text(if (neutral) "Transfer" else if (t.incoming) "Received" else "Sent", style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                BackRow("Back", onBack) {
+                    t.txUrl?.let { url ->
+                        IconAction(R.drawable.ic_external_link, "Open in blockchain explorer", { openInBrowser(ctx, url) }, tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+            item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    CoinIcon(t.symbol, 36.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text((if (neutral) "" else if (t.incoming) "+" else "−") + hideable(amountText(t.amount, t.symbol)) + " " + t.symbol,
-                        style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold,
-                        color = if (neutral) MaterialTheme.colorScheme.onSurface else if (t.incoming) InGreen else OutRed)
+                    CoinIcon(t.symbol, 44.dp)
+                    Spacer(Modifier.width(Space.m))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (neutral) "Transfer" else if (t.incoming) "Received" else "Sent", style = MaterialTheme.typography.bodyMedium, color = Muted)
+                        Text((if (neutral) "" else if (t.incoming) "+" else "−") + hideable(amountText(t.amount, t.symbol)) + " " + t.symbol,
+                            style = MaterialTheme.typography.headlineMedium, translate = false,
+                            color = if (neutral) MaterialTheme.colorScheme.onSurface else if (t.incoming) InGreen else OutRed)
+                        // Coins: what it's worth in your currency (stablecoins already are).
+                        if (!t.symbol.uppercase().startsWith("USD")) transferUsd(t.amount, t.symbol)?.let { v ->
+                            Text("≈ " + hideable(money(v)), color = Muted, translate = false)
+                        }
+                    }
                 }
-                // Coins: what it's worth in your currency (stablecoins already are).
-                if (!t.symbol.uppercase().startsWith("USD")) transferUsd(t.amount, t.symbol)?.let { v ->
-                    Text("≈ " + hideable(money(v)), style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            item {
+                val failed = status == "Failed"
+                val waiting = t.time <= 0 || status == "Pending"
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BatIcon(if (failed) R.drawable.ic_octagon_x else if (waiting) R.drawable.ic_history else R.drawable.ic_check,
+                        tint = if (failed) OutRed else if (waiting) Muted else InGreen)
+                    Spacer(Modifier.width(Space.s))
+                    Text(if (t.time > 0) tr(status) + " · " + network + " · " + date(t.time / 1000) else tr(if (failed) status else "Pending") + " · " + network,
+                        style = MaterialTheme.typography.bodyMedium, color = if (failed) OutRed else Muted, translate = false)
                 }
-                Text("$network · " + (if (t.time > 0) date(t.time / 1000) else tr("Pending")) + " · " + tr(status),
-                    color = if (status == "Failed") OutRed else MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall)
             }
             if (!neutral && t.hash == null && t.from == null && t.to == null) {
                 item {
                     // Still being matched to the blockchain: say so clearly, with a spinner, not as an error.
                     // After a day it won't be found any more (coin transfers can only be traced for minutes): say that.
                     val stale = t.time > 0 && System.currentTimeMillis() - t.time > detailsWindowMs(t.symbol)
-                    Card(Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(16.dp)) {
-                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
-                            if (stale) Text("i", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 6.dp))
-                            else BatSpinner(Modifier.padding(top = 2.dp), size = 18.dp)
-                            Spacer(Modifier.width(12.dp))
-                            Column {
-                                Text(if (stale) "Details not available" else "Finding the transaction details",
-                                    style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                Text(if (stale) "Payment alerts noticed this from a balance change, but the transaction couldn't be " +
-                                    "matched. Coin transfers (BNB, ETH, POL) can only be traced in the first minutes on free nodes."
-                                else "Payment alerts noticed this from a balance change. Batwallet is matching it to the " +
-                                    "blockchain; the sender, receiver and transaction ID show up here once found.",
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 4.dp))
-                            }
-                        }
-                    }
+                    Notice(
+                        Tone.Neutral, if (stale) "Details not available" else "Finding the transaction details",
+                        if (stale) "Payment alerts noticed this from a balance change, but the transaction couldn't be " +
+                            "matched. Coin transfers (BNB, ETH, POL) can only be traced in the first minutes on free nodes."
+                        else "Payment alerts noticed this from a balance change. Batwallet is matching it to the " +
+                            "blockchain; the sender, receiver and transaction ID show up here once found.",
+                        busy = !stale,
+                    )
                 }
             }
-            t.txUrl?.let { url ->
-                item {
-                    val ctx = androidx.compose.ui.platform.LocalContext.current
-                    TextButton(onClick = { openInBrowser(ctx, url) }, contentPadding = PaddingValues(0.dp)) {
-                        Text("Open in blockchain explorer →")
-                    }
+            if (!t.from.isNullOrBlank() || !t.to.isNullOrBlank()) item {
+                Panel {
+                    Party("From", t.from)
+                    if (!t.from.isNullOrBlank() && !t.to.isNullOrBlank()) HorizontalDivider(Modifier.padding(horizontal = Space.m), color = MaterialTheme.colorScheme.outlineVariant)
+                    Party("To", t.to)
                 }
             }
-            item { Party("From", t.from) }
-            item { Party("To", t.to) }
             t.hash?.let { h ->
                 item {
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(14.dp)) {
-                            Text("Transaction ID", style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            SelectionContainer {
-                                Text(h, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                    Panel {
+                        Row(Modifier.padding(start = Space.m, top = Space.s, bottom = Space.s, end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Transaction ID", style = MaterialTheme.typography.bodySmall, color = Muted)
+                                SelectionContainer {
+                                    Text(h, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), translate = false)
+                                }
                             }
-                            TextButton(onClick = { clipboard.setText(AnnotatedString(h)) }, contentPadding = PaddingValues(0.dp)) {
-                                Text("Copy")
-                            }
+                            IconAction(R.drawable.ic_copy, "Copy", {
+                                clipboard.setText(AnnotatedString(h))
+                                android.widget.Toast.makeText(ctx, tr("Copied"), android.widget.Toast.LENGTH_SHORT).show()
+                            }, tint = Muted)
                         }
                     }
                 }
@@ -694,31 +715,29 @@ internal fun TransactionScreen(
                     val store = remember { Store(ctx) }
                     var note by remember(h) { mutableStateOf(store.txNote(h)) }
                     var saved by remember(h) { mutableStateOf(note) }
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(14.dp)) {
-                            Text("Note", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column {
+                        Column {
                             androidx.compose.material3.OutlinedTextField(
-                                value = note, onValueChange = { note = it }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                                value = note, onValueChange = { note = it }, modifier = Modifier.fillMaxWidth(), shape = Radius.m, label = { Text("Note") },
                                 placeholder = { Text("e.g. rent for May") }, maxLines = 4,
                             )
                             if (note.trim() != saved.trim()) {
-                                TextButton(onClick = { store.setTxNote(h, note); saved = note }, contentPadding = PaddingValues(0.dp)) {
-                                    Text("Save note")
-                                }
+                                SecondaryButton("Save note", { store.setTxNote(h, note); saved = note }, Modifier.padding(top = Space.s))
                             }
                         }
                     }
                 }
             }
         }
+        }
     }
 }
 
 @Composable
-private fun SeenRow(s: Seen, onClick: () -> Unit) {
+private fun SeenRow(s: Seen, shape: RoundedCornerShape, onClick: () -> Unit) {
     val incoming = s.amount.signum() > 0
-    Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surfaceContainer).clickable(onClick = onClick)) {
+        Row(Modifier.padding(horizontal = Space.m, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             DirectionIcon(s.symbol, incoming)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {

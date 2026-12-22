@@ -30,16 +30,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -145,7 +139,7 @@ internal fun HomeTab(
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
         // On a tablet or sideways the page stays a readable column in the middle.
-        val side = maxOf(Space.m, (maxWidth - PageWidth) / 2)
+        val side = pageSide(maxWidth)
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = side, end = side, top = if (detail) Space.s else Space.l, bottom = Space.l),
@@ -155,14 +149,7 @@ internal fun HomeTab(
             if (detail) {
                 item(key = "back") {
                     // Where you came from on the left; the page's main action, saving, on the right.
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Row(Modifier.heightIn(min = TapSize).clip(Radius.s).clickable(role = Role.Button, onClick = onBack).padding(end = Space.s),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            BatIcon(R.drawable.ic_chevron_left, size = 24.dp, tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.offset(x = (-6).dp)) // its line sits on the page's left edge
-                            Text(backLabel, color = MaterialTheme.colorScheme.primary)
-                        }
-                        Spacer(Modifier.weight(1f))
+                    BackRow(backLabel, onBack) {
                         // Not offered for an address with a typo: it can't be right.
                         if (type != null) TextButton(onClick = { showSave = true }, modifier = Modifier.offset(x = Space.s), contentPadding = PaddingValues(horizontal = Space.s)) {
                             Text(if (savedWallet == null) "Save" else "Edit", style = MaterialTheme.typography.titleMedium)
@@ -299,20 +286,16 @@ internal fun HomeTab(
 
     if (showRecent) {
         ModalBottomSheet(onDismissRequest = { showRecent = false }) {
-            Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 32.dp)) {
-                if (recent.isEmpty()) {
-                    Text("Copy a wallet address first, then tap Paste & check.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 12.dp))
-                } else {
-                    RecentSection(recent, { showRecent = false; onOpen(it) }, { onClearRecent(); showRecent = false })
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(start = Space.m, end = Space.m, bottom = Space.xl)) {
+                Panel {
+                    NavRow(R.drawable.ic_shield_check, "Check before sending", { showRecent = false; onSendCheck() })
+                    NavRow(R.drawable.ic_search, "Check transaction", { showRecent = false; onCheckTx() })
+                    NavRow(R.drawable.ic_copy, "Compare addresses", { showRecent = false; onCompare() })
                 }
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(onClick = { showRecent = false; onCheckTx() }, modifier = Modifier.weight(1f)) { Text("Check transaction") }
-                    OutlinedButton(onClick = { showRecent = false; onCompare() }, modifier = Modifier.weight(1f)) { Text("Compare") }
-                }
-                OutlinedButton(onClick = { showRecent = false; onSendCheck() }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                    Text("Check before sending")
-                }
+                Spacer(Modifier.height(Space.m))
+                if (recent.isEmpty()) Text("Copy a wallet address first, then tap Paste & check.",
+                    style = MaterialTheme.typography.bodyMedium, color = Muted, modifier = Modifier.padding(horizontal = Space.m))
+                else RecentSection(recent, { showRecent = false; onOpen(it) }, { onClearRecent(); showRecent = false })
             }
         }
     }

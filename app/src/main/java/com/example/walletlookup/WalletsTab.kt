@@ -7,43 +7,30 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
@@ -62,7 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -190,82 +177,69 @@ internal fun WalletsTab(
             pages.flatMap { it.orderedNames }.distinct())
     }
 
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val side = pageSide(maxWidth)
     Column(Modifier.fillMaxSize()) {
-        // Header: balance (tap to hide / show), + and ⋯, then the Wallets / Contacts tabs. Refresh is pull-down.
+        // Header: balance (tap to hide / show), add and more, then the Wallets / Contacts switch. Refresh is pull-down.
         Column(
             Modifier.graphicsLayer {
                 val o = headerShift()
-                translationX = o * size.width
+                // Once faded out it goes back to its own page: left here, invisible, it would take the taps meant for the other one.
+                translationX = if (kotlin.math.abs(o) < 0.5f) o * size.width else 0f
                 alpha = (1f - 2f * kotlin.math.abs(o)).coerceAtLeast(0f) // one fades out before the other fades in
-            }.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp)
+            }.fillMaxWidth().padding(start = side, end = side, top = Space.m)
         ) {
             if (selecting) {
                 val picked = saved.filter { it.address in selected }
                 val allArchived = picked.isNotEmpty() && picked.all { it.archived }
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(64.dp)) {
-                    IconButton(onClick = { selected = emptySet() }) { Icon(Icons.Filled.Close, contentDescription = "Cancel") }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 60.dp)) {
+                    IconAction(R.drawable.ic_x, "Cancel", { selected = emptySet() })
                     Text("${selected.size} " + tr("selected"), style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    if (picked.none { it.contact }) TextButton(onClick = { movingSelected = true }) { Text("Move") }
-                    TextButton(onClick = { onArchive(selected.toList(), !allArchived); selected = emptySet() }) {
-                        Text(if (allArchived) "Unarchive" else "Archive")
-                    }
-                    TextButton(onClick = { deletingSelected = true }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                        modifier = Modifier.weight(1f).padding(start = Space.xs), translate = false)
+                    if (picked.none { it.contact }) IconAction(R.drawable.ic_folder_input, "Move to folder", { movingSelected = true })
+                    IconAction(R.drawable.ic_archive, if (allArchived) "Unarchive" else "Archive", {
+                        onArchive(selected.toList(), !allArchived); selected = emptySet()
+                    })
+                    IconAction(R.drawable.ic_trash_2, "Delete", { deletingSelected = true }, tint = MaterialTheme.colorScheme.error)
                 }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable(onClick = onToggleHidden)) {
-                        Text(if (showContacts) "Contacts" else "Total balance", style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                        Text(hideable(money(pageTotal)), style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold)
+                    Column(Modifier.weight(1f).clip(Radius.s)
+                        .clickable(role = Role.Button, onClickLabel = tr("Hide or show amounts"), onClick = onToggleHidden)) {
+                        Text(if (showContacts) "Contacts" else "Total", style = MaterialTheme.typography.bodyMedium, color = Muted)
+                        Text(hideable(money(pageTotal)), style = MaterialTheme.typography.headlineMedium, translate = false)
                     }
-                    run {
-                        IconButton(onClick = { adding = true }) {
-                            Icon(Icons.Filled.Add, contentDescription = if (showContacts) "Add contact" else "Add wallet")
-                        }
-                        Box {
-                            IconButton(onClick = { moreMenu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More") }
-                            DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
-                                WalletSort.entries.forEach { s ->
-                                    DropdownMenuItem(
-                                        text = { Text((if (s == sort) "✓  " else "     ") + tr("Sort") + ": " + tr(s.label)) },
-                                        onClick = { moreMenu = false; onSort(s) },
-                                    )
-                                }
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text((if (hideSmall) "✓  " else "     ") + tr("Hide balances under $1")) },
-                                    onClick = { moreMenu = false; onHideSmall(!hideSmall) },
-                                )
-                                if (archivedCount > 0) DropdownMenuItem(
-                                    text = { Text((if (showArchived) "✓  " else "     ") + tr("Show archived") + " ($archivedCount)") },
-                                    onClick = { moreMenu = false; showArchived = !showArchived },
-                                )
+                    IconAction(R.drawable.ic_plus, if (showContacts) "Add contact" else "Add wallet", { adding = true }, tint = MaterialTheme.colorScheme.primary)
+                    Box {
+                        IconAction(R.drawable.ic_ellipsis, "More", { moreMenu = true })
+                        BatMenu(moreMenu, { moreMenu = false }) {
+                            WalletSort.entries.forEach { s ->
+                                MenuItem(tr("Sort") + ": " + tr(s.label), checked = s == sort) { moreMenu = false; onSort(s) }
+                            }
+                            HorizontalDivider(Modifier.padding(vertical = Space.xs))
+                            MenuItem("Hide balances under $1", checked = hideSmall) { moreMenu = false; onHideSmall(!hideSmall) }
+                            if (archivedCount > 0) MenuItem(tr("Show archived") + " ($archivedCount)", checked = showArchived) {
+                                moreMenu = false; showArchived = !showArchived
                             }
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(6.dp))
-            Row(Modifier.fillMaxWidth()) {
-                UnderlineTab("Wallets", subPage == 0, Modifier.weight(1f)) { onSubPage(0) }
-                UnderlineTab("Contacts", subPage == 1, Modifier.weight(1f)) { onSubPage(1) }
-            }
-            // While wallets update, the same gold light as Home's total card sweeps along the line under the tabs.
+            Spacer(Modifier.height(Space.s))
+            Segmented(listOf(tr("Wallets"), tr("Contacts")), subPage) { onSubPage(it) }
+            // While wallets update, the same gold light as under Home's total. Its place is always kept, so the list never moves.
             val sweepAlpha by animateFloatAsState(if (syncing.isNotEmpty()) 1f else 0f, tween(400), label = "sweep")
-            // The box keeps the line's own 1dp height, so the 2dp light (centred on it) never moves the list below.
-            Box(Modifier.fillMaxWidth().height(1.dp), contentAlignment = Alignment.Center) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                if (sweepAlpha > 0f) BatSweep(Modifier.fillMaxWidth().requiredHeight(2.dp).alpha(sweepAlpha), color = MaterialTheme.colorScheme.primary)
+            Box(Modifier.fillMaxWidth().padding(top = 6.dp).height(2.dp)) {
+                if (sweepAlpha > 0f) BatSweep(Modifier.fillMaxSize().alpha(sweepAlpha), color = MaterialTheme.colorScheme.primary)
             }
             if (current.searchable && !selecting) {
                 OutlinedTextField(
                     value = query, onValueChange = { query = it }, singleLine = true,
                     placeholder = { Text("Search") },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                    leadingIcon = { BatIcon(R.drawable.ic_search, tint = Muted) },
+                    trailingIcon = if (query.isEmpty()) null else ({ IconAction(R.drawable.ic_x, "Clear", { query = "" }, tint = Muted) }),
+                    shape = Radius.m,
+                    modifier = Modifier.fillMaxWidth().padding(top = Space.s),
                 )
             }
         }
@@ -294,15 +268,23 @@ internal fun WalletsTab(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 24.dp),
+                    contentPadding = PaddingValues(start = side, end = side, top = Space.s, bottom = Space.l),
                 ) {
                     if (pg.shown.isEmpty()) {
                         item {
-                            Text(
-                                if (p == 1) "No contacts yet." else "No saved wallets yet.",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 24.dp),
-                            )
+                            // Nothing saved, or only nothing to show: a search or "Hide balances under $1" can empty the list too.
+                            val none = saved.none { it.contact == (p == 1) && !it.archived }
+                            Column(Modifier.fillMaxWidth().padding(vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                BatIcon(if (none) R.drawable.ic_wallet else R.drawable.ic_search, size = 32.dp, tint = Muted)
+                                Spacer(Modifier.height(Space.m))
+                                Text(
+                                    if (activeQuery.isNotEmpty()) "Nothing found." else if (!none) "Balances under $1 are hidden."
+                                    else if (p == 1) "No contacts yet." else "No saved wallets yet.",
+                                    style = MaterialTheme.typography.bodyMedium, color = Muted,
+                                )
+                                if (none) PrimaryButton(if (p == 1) "Add contact" else "Add wallet", { adding = true },
+                                    Modifier.padding(top = Space.m), icon = R.drawable.ic_plus)
+                            }
                         }
                     }
                     pg.sections.forEach { (group, wallets) ->
@@ -332,36 +314,32 @@ internal fun WalletsTab(
                                         .then(if (canDragFolder) Modifier.reorderable(drag, "group:$group", pg.orderedNames.map { "group:$it" }, swapFolder) {
                                             folderMenu = true
                                         } else Modifier)
-                                        .padding(top = 18.dp, bottom = 6.dp, end = 8.dp),
+                                        .heightIn(min = TapSize).padding(horizontal = Space.xs),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(if (isCollapsed) "▸" else "▾", style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Spacer(Modifier.width(8.dp))
+                                    val turn by animateFloatAsState(if (isCollapsed) -90f else 0f, tween(200), label = "turn")
+                                    BatIcon(R.drawable.ic_chevron_down, size = 18.dp, tint = Muted, modifier = Modifier.rotate(turn))
+                                    Spacer(Modifier.width(Space.s))
                                     // A dot in the folder's colour: the exchange's or wallet app's brand colour, else its own.
                                     Box(Modifier.size(10.dp).clip(androidx.compose.foundation.shape.CircleShape).background(folderColor(group)))
                                     Spacer(Modifier.width(8.dp))
                                     Text(
                                         group.ifBlank { tr("Other") },
                                         translate = false,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        style = MaterialTheme.typography.titleSmall,
                                         modifier = Modifier.weight(1f),
                                     )
                                     Text(if (wallets.isNotEmpty() && wallets.all { it.onExchange }) "Exchange" else hideable(money(usd(wallets.filter { !it.archived }))), style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     if (group.isNotBlank()) {
                                         Box {
-                                            DropdownMenu(expanded = folderMenu, onDismissRequest = { folderMenu = false }) {
-                                                DropdownMenuItem(text = { Text("Rename folder") },
-                                                    onClick = { folderMenu = false; renaming = group })
+                                            BatMenu(folderMenu, { folderMenu = false }) {
+                                                MenuItem("Rename folder", R.drawable.ic_pencil) { folderMenu = false; renaming = group }
                                                 // Archive (or bring back) every wallet in this folder at once.
                                                 val allArchived = wallets.all { it.archived }
-                                                DropdownMenuItem(
-                                                    text = { Text(if (allArchived) "Unarchive folder" else "Archive folder") },
-                                                    onClick = { folderMenu = false; onArchive(wallets.map { it.address }, !allArchived) },
-                                                )
+                                                MenuItem(if (allArchived) "Unarchive folder" else "Archive folder", R.drawable.ic_archive) {
+                                                    folderMenu = false; onArchive(wallets.map { it.address }, !allArchived)
+                                                }
                                             }
                                         }
                                     }
@@ -370,7 +348,7 @@ internal fun WalletsTab(
                         }
                         if (!isCollapsed) {
                             val inOrder = ordered(wallets)
-                            items(inOrder, key = { it.address }) { item ->
+                            itemsIndexed(inOrder, key = { _, w -> w.address }) { i, item ->
                                 val c = cache[item.address]
                                 val peers = inOrder.filter { it.pinned == item.pinned }.map { it.address }
                                 fun toggle() { selected = if (item.address in selected) selected - item.address else selected + item.address }
@@ -378,6 +356,8 @@ internal fun WalletsTab(
                                 val canDrag = !selecting && activeQuery.isEmpty() && peers.size > 1
                                 WalletRow(
                                     if (drag.key == item.address) Modifier.dragged(drag, item.address) else Modifier.animateItem(),
+                                    // A folder's rows together look like one panel; the held one is a panel of its own.
+                                    if (drag.key == item.address) Radius.l else panelShape(i, inOrder.size),
                                     item, c,
                                     syncing = item.address in syncing,
                                     failed = item.address in failed,
@@ -402,6 +382,8 @@ internal fun WalletsTab(
         }
     }
 
+    }
+
     if (movingSelected) {
         var folder by remember { mutableStateOf("") }
         AlertDialog(
@@ -410,7 +392,7 @@ internal fun WalletsTab(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = folder, onValueChange = { folder = it }, singleLine = true, label = { Text("Folder name") })
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                         (groups + listOf("Binance", "Bybit", "OKX", "Trust Wallet")).distinct().forEach { g ->
                             FilterChip(selected = folder == g, onClick = { folder = g }, label = { Text(g, translate = false) })
                         }
@@ -471,7 +453,7 @@ internal fun WalletsTab(
             onDismissRequest = { deleting = null },
             title = { Text("Delete \"${item.name}\"?") },
             text = { Text("This only removes it from this app.") },
-            confirmButton = { TextButton(onClick = { onDelete(item); deleting = null }) { Text("Delete") } },
+            confirmButton = { TextButton(onClick = { onDelete(item); deleting = null }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )
     }
@@ -481,6 +463,7 @@ internal fun WalletsTab(
 @Composable
 private fun WalletRow(
     modifier: Modifier,
+    shape: RoundedCornerShape,
     item: SavedAddress,
     cached: Cached?,
     syncing: Boolean,
@@ -503,8 +486,8 @@ private fun WalletRow(
     var menu by remember { mutableStateOf(false) }
     val dragging = holdDrag?.invoke { menu = true } ?: Modifier
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .background(if (isSelected) MaterialTheme.colorScheme.surfaceVariant else ComposeColor.Transparent)
+        modifier.fillMaxWidth().clip(shape)
+            .background(if (isSelected) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surfaceContainer)
             .combinedClickable(
                 onClick = { if (selectMode) onToggleSelect() else onPick(item) },
                 // With hold-and-drag on, the drag gesture opens the menu itself when you hold without moving.
@@ -512,19 +495,19 @@ private fun WalletRow(
                 onLongClick = { if (selectMode) onToggleSelect() else if (holdDrag == null) menu = true },
             )
             .then(dragging)
-            .padding(vertical = 12.dp, horizontal = 4.dp),
+            .heightIn(min = 64.dp).padding(vertical = 10.dp, horizontal = Space.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (selectMode) {
             Box(
-                Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                Modifier.size(36.dp).clip(androidx.compose.foundation.shape.CircleShape)
                     .background(if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center,
-            ) { if (isSelected) Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.surface) }
+            ) { if (isSelected) BatIcon(R.drawable.ic_check, tint = MaterialTheme.colorScheme.surface) }
         } else {
-            NetworkIcon(labelOf(item.address), 40.dp)
+            NetworkIcon(labelOf(item.address), 36.dp)
         }
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(item.name, translate = false, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -533,9 +516,10 @@ private fun WalletRow(
                     (if (item.muted) tr("Muted") + " · " else "") + labelOf(item.address),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
+        Spacer(Modifier.width(Space.s))
         // Value on top, the USDT it holds underneath (like a token row in Trust Wallet). Contacts show theirs too.
         when {
             // An exchange's coins aren't yours: no balance here (the wallet page can still show it).
@@ -547,35 +531,22 @@ private fun WalletRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             syncing -> BatSpinner(size = 16.dp)
-            failed -> Text("—", color = MaterialTheme.colorScheme.error)
+            failed -> BatIcon(R.drawable.ic_triangle_alert, "Couldn't load", tint = Caution)
             else -> Text("—", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Spacer(Modifier.width(8.dp))
         Box {
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("Copy address") }, onClick = { menu = false; copyAddress(context, item.address) })
-                DropdownMenuItem(text = { Text(if (item.pinned) "Unpin" else "Pin to top") }, onClick = { menu = false; onPin(item) })
-                DropdownMenuItem(text = { Text("History") }, onClick = { menu = false; onHistory(item) })
-                DropdownMenuItem(text = { Text("Show QR") }, onClick = { menu = false; onReceive(item) })
-                DropdownMenuItem(text = { Text("Share") }, onClick = { menu = false; onShare(item) })
-                DropdownMenuItem(text = { Text("Edit") }, onClick = { menu = false; onEdit(item) })
-                DropdownMenuItem(text = { Text("Select") }, onClick = { menu = false; onToggleSelect() })
-                DropdownMenuItem(text = { Text(if (item.archived) "Unarchive" else "Archive") }, onClick = { menu = false; onArchive() })
-                DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; onDelete(item) })
+            BatMenu(menu, { menu = false }) {
+                MenuItem("Copy address", R.drawable.ic_copy) { menu = false; copyAddress(context, item.address) }
+                MenuItem(if (item.pinned) "Unpin" else "Pin to top", if (item.pinned) R.drawable.ic_pin_off else R.drawable.ic_pin) { menu = false; onPin(item) }
+                MenuItem("History", R.drawable.ic_history) { menu = false; onHistory(item) }
+                MenuItem("Show QR", R.drawable.ic_qr_code) { menu = false; onReceive(item) }
+                MenuItem("Share", R.drawable.ic_share_2) { menu = false; onShare(item) }
+                MenuItem("Edit", R.drawable.ic_pencil) { menu = false; onEdit(item) }
+                MenuItem("Select", R.drawable.ic_square_check) { menu = false; onToggleSelect() }
+                MenuItem(if (item.archived) "Unarchive" else "Archive", R.drawable.ic_archive) { menu = false; onArchive() }
+                MenuItem("Delete", R.drawable.ic_trash_2, danger = true) { menu = false; onDelete(item) }
             }
         }
-    }
-}
-
-/** Text tab with a line under the selected one. */
-@Composable
-private fun UnderlineTab(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Column(modifier.selectable(selected = selected, role = Role.Tab, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, style = MaterialTheme.typography.titleSmall,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(vertical = 12.dp))
-        Box(Modifier.width(48.dp).height(2.dp).background(if (selected) MaterialTheme.colorScheme.primary else ComposeColor.Transparent))
     }
 }
 

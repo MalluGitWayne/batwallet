@@ -2,21 +2,22 @@ package com.example.walletlookup
 
 import android.content.Context
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -90,6 +92,7 @@ internal fun WalletDialog(
     var net by remember { mutableStateOf(netOf(initial.address)) }
     var platform by remember { mutableStateOf(initial.platform) }
     var note by remember { mutableStateOf(initial.note) }
+    var more by remember { mutableStateOf(initial.note.isNotBlank() || initial.muted || initial.silent) }
     val type = detect(addr)
     val fullAddr = if (type == AddrType.EVM) withNet(rawAddress(addr), net) else addr
     // Never a new wallet with a typo; one saved before this check can still be renamed or moved.
@@ -105,17 +108,14 @@ internal fun WalletDialog(
         title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = !contact, onClick = { contact = false }, label = { Text("My wallet") })
-                    FilterChip(selected = contact, onClick = { contact = true }, label = { Text("Contact") })
-                }
+                Segmented(listOf(tr("My wallet"), tr("Contact")), if (contact) 1 else 0) { contact = it == 1 }
                 OutlinedTextField(value = name, onValueChange = { name = it },
                     label = { Text(if (contact) "Name (e.g. Ali)" else "Name (e.g. Trust wallet Aptos)") }, singleLine = true)
                 if (!contact) {
                     OutlinedTextField(value = group, onValueChange = { group = it },
                         label = { Text("Folder (optional)") }, singleLine = true,
                         )
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                         (groups + listOf("Binance", "Bybit", "OKX", "Trust Wallet", "MetaMask", "Coinbase", "Ledger")).distinct().forEach { g ->
                             FilterChip(selected = group == g, onClick = { group = if (group == g) "" else g }, label = { Text(g, translate = false) })
                         }
@@ -124,6 +124,16 @@ internal fun WalletDialog(
                 if (addressEditable) {
                     OutlinedTextField(
                         value = addr, onValueChange = { addr = it.trim() }, label = { Text("Address") }, singleLine = true,
+                        trailingIcon = {
+                            IconAction(R.drawable.ic_clipboard_paste, "Paste address", {
+                                clipboard.getText()?.text?.let { text ->
+                                    // Finds the address inside a whole copied message, and its network if the message names one.
+                                    val found = extractAddresses(text).firstOrNull()
+                                    addr = found?.let(::rawAddress) ?: cleanAddress(text)
+                                    found?.let(::netOf)?.let { net = it }
+                                }
+                            }, tint = MaterialTheme.colorScheme.primary)
+                        },
                         textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                         supportingText = {
                             Text(
@@ -138,14 +148,6 @@ internal fun WalletDialog(
                             )
                         },
                     )
-                    TextButton(onClick = {
-                        clipboard.getText()?.text?.let { text ->
-                            // Finds the address inside a whole copied message, and its network if the message names one.
-                            val found = extractAddresses(text).firstOrNull()
-                            addr = found?.let(::rawAddress) ?: cleanAddress(text)
-                            found?.let(::netOf)?.let { net = it }
-                        }
-                    }) { Text("Paste address") }
                 }
                 if (typo) Text(TYPO_HELP, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 duplicate?.let {
@@ -156,15 +158,19 @@ internal fun WalletDialog(
                     Text(tr("Also part of") + " " + walletLabel(it) + ". " + tr("Its money is counted once in your total."),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, translate = false)
                 }
-                OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Note (optional)") }, maxLines = 3)
-                if (!contact) SwitchRow("Mute alerts", "Still refreshed and logged, never notifies", muted) { muted = it }
-                if (!contact && !muted) SwitchRow("Silent alerts", "Notifies without sound or vibration", silent) { silent = it }
                 if (type == AddrType.EVM) {
                     Text("Network", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                         FilterChip(selected = net == null, onClick = { net = null }, label = { Text("All") })
                         EVM_PICK.forEach { n -> FilterChip(selected = net == n, onClick = { net = n }, label = { Text(n) }) }
                     }
+                }
+                // Rarely needed: folded away unless one of them is in use.
+                if (!more) TextButton(onClick = { more = true }, contentPadding = PaddingValues(0.dp)) { Text("More options") }
+                else {
+                    OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Note (optional)") }, maxLines = 3)
+                    if (!contact) SwitchRow("Mute alerts", "Still refreshed and logged, never notifies", muted) { muted = it }
+                    if (!contact && !muted) SwitchRow("Silent alerts", "Notifies without sound or vibration", silent) { silent = it }
                 }
             }
         },
@@ -198,13 +204,13 @@ internal fun NetworkPicker(onDismiss: () -> Unit, onPick: (String?) -> Unit) {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
                 (listOf<String?>(null) + EVM_PICK).forEach { n ->
-                    Text(
-                        n ?: "All networks",
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = if (n == null) FontWeight.SemiBold else FontWeight.Normal,
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onPick(n) }
-                            .padding(horizontal = 8.dp, vertical = 12.dp),
-                    )
+                    Row(Modifier.fillMaxWidth().clip(Radius.m).clickable(role = Role.Button) { onPick(n) }.heightIn(min = TapSize).padding(Space.s),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        if (n != null) NetworkIcon(n, 28.dp)
+                        else Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { BatIcon(R.drawable.ic_search, tint = MaterialTheme.colorScheme.onSurface) }
+                        Spacer(Modifier.width(12.dp))
+                        Text(n ?: "All networks", fontWeight = if (n == null) FontWeight.SemiBold else null, color = MaterialTheme.colorScheme.onSurface)
+                    }
                 }
             }
         },

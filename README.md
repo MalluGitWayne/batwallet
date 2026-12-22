@@ -63,6 +63,7 @@ Made by MalluWayne with Claude.
 - Tap an alert to open that wallet; amounts stay off the lock screen when balances are hidden or the app lock is on
 - **Received today** on Home, and a **month-by-month** in/out summary
 - **Home-screen widget** with your total and today's payments
+- **Works sideways and on tablets**, in light and dark, with large text
 - Notifications name the wallet (folder · name), never the address
 
 ### Privacy & security

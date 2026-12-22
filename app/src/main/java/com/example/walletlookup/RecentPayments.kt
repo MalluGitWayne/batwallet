@@ -1,6 +1,5 @@
 package com.example.walletlookup
 
-import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.first

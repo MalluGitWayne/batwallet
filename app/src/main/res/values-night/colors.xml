@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widget's colours, the same as the app's theme (Theme.kt). -->
+<resources>
+    <color name="widget_panel">#1E1E21</color>
+    <color name="widget_ink">#F2F2F7</color>
+    <color name="widget_muted">#98989F</color>
+    <color name="widget_gold">#FFC83D</color>
+</resources>

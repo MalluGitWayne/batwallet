@@ -7,9 +7,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,29 +21,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
@@ -62,12 +49,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -85,14 +72,14 @@ private fun RadioRow(selected: Boolean, title: String, subtitle: String? = null,
             .heightIn(min = 48.dp).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RadioButton(selected = selected, onClick = null)
-        Spacer(Modifier.width(12.dp))
-        Column {
-            Text(tr(title))
+        Column(Modifier.weight(1f)) {
+            Text(tr(title), fontWeight = if (selected) FontWeight.SemiBold else null)
             if (subtitle != null) {
                 Text(tr(subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        // The chosen one has a tick (a screen reader says "selected").
+        if (selected) BatIcon(R.drawable.ic_check, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = Space.m))
     }
 }
 
@@ -282,9 +269,11 @@ internal fun SettingsTab(
     }
     LaunchedEffect(openRequest) { openRequest?.let { open = it; onOpenHandled() } }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = pageSide(maxWidth))) {
+        Text("Settings", style = MaterialTheme.typography.headlineMedium,
+            modifier = Modifier.padding(top = Space.l, bottom = Space.m).semantics { heading() })
         // The theme first, as a segmented control: System / Dark / OLED / Light.
-        Spacer(Modifier.height(12.dp))
         Segmented(ThemeMode.entries.map { tr(it.label) }, ThemeMode.entries.indexOf(themeMode)) { onThemeChange(ThemeMode.entries[it]) }
         SettingsSection("General") {
         SettingGroup("Language", (LANGUAGES.firstOrNull { it.first == I18n.lang } ?: LANGUAGES.first()).second, open == "lang", { toggle("lang") }) {
@@ -319,7 +308,7 @@ internal fun SettingsTab(
                 if (instant) {
                     // Android insists on a small notification while instant alerts run; it can be switched off there.
                     TextButton(onClick = { runCatching { context.startActivity(Alerts.watchChannelSettings(context)) } },
-                        contentPadding = PaddingValues(start = 36.dp)) {
+                        contentPadding = PaddingValues(0.dp)) {
                         Text("Hide the \"running\" notification", style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -420,8 +409,8 @@ internal fun SettingsTab(
         }
         SettingGroup("Backup", backupSummary, open == "backup", { toggle("backup") }) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
-                OutlinedButton(onClick = { askExport = true }, enabled = saved.isNotEmpty()) { Text("Export") }
-                OutlinedButton(onClick = { importer.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Text("Import") }
+                SecondaryButton("Export", { askExport = true }, Modifier.weight(1f), enabled = saved.isNotEmpty())
+                SecondaryButton("Import", { importer.launch(arrayOf("application/json", "text/plain", "*/*")) }, Modifier.weight(1f))
             }
             TextButton(onClick = { csvExporter.launch("batwallet-payments.csv") }, enabled = saved.isNotEmpty(),
                 contentPadding = PaddingValues(0.dp)) { Text("Export all payments (CSV)") }
@@ -438,10 +427,7 @@ internal fun SettingsTab(
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
-                OutlinedButton(
-                    onClick = { store.etherscanKey = keyText; etherscanKey = keyText; savedKey = keyText },
-                    enabled = keyText != savedKey,
-                ) { Text("Save") }
+                SecondaryButton("Save", { store.etherscanKey = keyText; etherscanKey = keyText; savedKey = keyText }, enabled = keyText != savedKey)
                 if (savedKey.isNotEmpty()) TextButton(onClick = { keyText = ""; store.etherscanKey = ""; etherscanKey = ""; savedKey = "" }) { Text("Clear") }
             }
         }
@@ -456,10 +442,7 @@ internal fun SettingsTab(
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
-                OutlinedButton(
-                    onClick = { store.tronKey = tronText; tronGridKey = tronText; tronSaved = tronText },
-                    enabled = tronText != tronSaved,
-                ) { Text("Save") }
+                SecondaryButton("Save", { store.tronKey = tronText; tronGridKey = tronText; tronSaved = tronText }, enabled = tronText != tronSaved)
                 if (tronSaved.isNotEmpty()) TextButton(onClick = { tronText = ""; store.tronKey = ""; tronGridKey = ""; tronSaved = "" }) { Text("Clear") }
             }
         }
@@ -579,7 +562,7 @@ internal fun SettingsTab(
                     }
                     // Downloaded and installed by the app (progress in its own dialog); the APK is deleted afterwards.
                     val busy = SelfUpdate.state is SelfUpdate.State.Downloading
-                    OutlinedButton(enabled = !busy, onClick = {
+                    SecondaryButton("Update", enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
                         val apk = latest.apkUrl
                         when {
                             !SelfUpdate.trusted(apk) -> openInBrowser(context, latest.pageUrl)
@@ -590,7 +573,7 @@ internal fun SettingsTab(
                             }
                             else -> SelfUpdate.start(context, apk!!, latest.version, latest.sha256)
                         }
-                    }) { Text("Update") }
+                    })
                 }
                 else -> {
                     Text("You have the latest version.", style = MaterialTheme.typography.bodySmall,
@@ -625,83 +608,66 @@ internal fun SettingsTab(
             open == "report", { toggle("report") },
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
-                OutlinedButton(onClick = { reportOnGitHub(context, crash) }) { Text("Report on GitHub") }
+                SecondaryButton("Report on GitHub", { reportOnGitHub(context, crash) })
                 if (crash != null) TextButton(onClick = { BatApp.clearCrash(context); crash = null }) { Text("Dismiss") }
             }
         }
 
         }
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(Space.l))
         Text(
             tr("Made with ♥︎ by MalluWayne & Claude"),
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(horizontal = Space.m),
         )
         Text(
             "github.com/$GITHUB_REPO",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { openInBrowser(context, GITHUB_URL) }
-                .padding(vertical = 6.dp),
+            modifier = Modifier.clip(Radius.s).clickable(role = Role.Button) { openInBrowser(context, GITHUB_URL) }
+                .padding(horizontal = Space.m, vertical = Space.m),
         )
         Text(
             tr("Version") + " " + BatApp.appVersion(context) + " · " + tr("Read-only. It never asks for keys and can't move funds."),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = Space.m),
         )
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(Space.l))
     }
-
+    }
 }
 
 internal val LANGUAGES = listOf("en" to "English", "ru" to "Русский", "hi" to "हिन्दी")
 
-/** A titled card holding a few Settings rows. */
+/** A titled panel holding a few Settings rows. */
 @Composable
 private fun SettingsSection(title: String, content: @Composable () -> Unit) {
-    Text(tr(title), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 6.dp, top = 22.dp, bottom = 8.dp))
-    Card(
-        Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) { Column(Modifier.padding(vertical = 4.dp)) { content() } }
+    GroupLabel(title)
+    Panel(content = { content() })
 }
 
-/** One Settings row: icon, title, current value and ›. Tapping opens its options in a sheet from the bottom. */
+/** One Settings row: icon, title, current value and a chevron. Tapping opens its options in a sheet from the bottom. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingGroup(title: String, summary: String, expanded: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 16.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // Each row's symbol in white on its own colour, as iPhone Settings does.
-        val tint = when (title) {
-            "Language" -> ComposeColor(0xFF0A84FF); "Currency" -> ComposeColor(0xFF30D158)
-            "Notifications" -> ComposeColor(0xFFFF3B30); "Security" -> ComposeColor(0xFF8E8E93); "Backup" -> ComposeColor(0xFF00C7BE)
-            "Etherscan API key" -> ComposeColor(0xFF5E5CE6); "TronGrid API key" -> ComposeColor(0xFFEB0029); "Updates" -> ComposeColor(0xFFFF9F0A)
-            else -> ComposeColor(0xFFFF2D55)
-        }
+    NavRow(
         when (title) {
-            "Notifications" -> IconTile(tint, Icons.Filled.Notifications)
-            "Security" -> IconTile(tint, Icons.Filled.Lock)
-            "Backup" -> IconTile(tint, Icons.Filled.Share)
-            "Etherscan API key", "TronGrid API key" -> IconTile(tint, Icons.Filled.Build)
-            "Report a problem" -> IconTile(tint, Icons.Filled.Info)
-            "Updates" -> IconTile(tint, Icons.Filled.Refresh)
-            else -> IconTile(tint, glyph = when (title) { "Language" -> "Aa"; "Currency" -> "$"; else -> "↗" })
-        }
-        Spacer(Modifier.width(14.dp))
-        Text(tr(title), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
-        Text("  ›", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+            "Language" -> R.drawable.ic_languages
+            "Currency" -> R.drawable.ic_coins
+            "Notifications" -> R.drawable.ic_bell
+            "Security" -> R.drawable.ic_lock
+            "Backup" -> R.drawable.ic_archive
+            "Updates" -> R.drawable.ic_refresh_cw
+            "Report a problem" -> R.drawable.ic_bug
+            else -> R.drawable.ic_key_round // the two API keys
+        },
+        title, onToggle, value = summary,
+    )
     if (expanded) {
         ModalBottomSheet(onDismissRequest = onToggle) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 36.dp)) {
-                Text(tr(title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = Space.l, end = Space.l, bottom = Space.xl)) {
+                Text(tr(title), style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.padding(bottom = 12.dp))
                 content()
             }
@@ -718,7 +684,7 @@ internal fun SwitchRow(title: String, subtitle: String?, checked: Boolean, enabl
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(tr(title))
+            Text(tr(title), color = MaterialTheme.colorScheme.onSurface)
             if (subtitle != null) {
                 Text(tr(subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -736,7 +702,7 @@ private fun Label(text: String) {
 
 @Composable
 private fun ChipRow(options: List<Pair<Int, String>>, selected: Int, onPick: (Int) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(Modifier.padding(vertical = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
         options.forEach { (v, label) -> FilterChip(selected = selected == v, onClick = { onPick(v) }, label = { Text(tr(label)) }) }
     }
 }

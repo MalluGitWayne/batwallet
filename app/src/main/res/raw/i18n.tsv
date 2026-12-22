@@ -90,8 +90,8 @@ Couldn't check right now	Сейчас не удалось проверить	अ
 Export	Экспорт	एक्सपोर्ट
 Export history	Экспорт истории	इतिहास एक्सपोर्ट करें
 Explorer	Обозреватель	एक्सप्लोरर
-Open in blockchain explorer →	Открыть в обозревателе блокчейна →	ब्लॉकचेन एक्सप्लोरर में खोलें →
-Open this address →	Открыть этот адрес →	यह पता खोलें →
+Open in blockchain explorer	Открыть в обозревателе блокчейна	ब्लॉकचेन एक्सप्लोरर में खोलें
+Open this address	Открыть этот адрес	यह पता खोलें
 Save as contact	Сохранить как контакт	संपर्क के रूप में सेव करें
 Transaction ID	ID транзакции	लेन-देन ID
 Status	Статус	स्थिति
@@ -466,3 +466,8 @@ Back	Назад	वापस
 Don't send money here	Не отправляйте сюда деньги	यहाँ पैसे न भेजें
 Hide or show amounts	Скрыть или показать суммы	राशि छिपाएँ या दिखाएँ
 USDT frozen by Tether	USDT заморожены Tether	Tether ने USDT फ़्रीज़ किया है
+More options	Ещё настройки	और विकल्प
+Nothing found.	Ничего не найдено.	कुछ नहीं मिला।
+Balances under $1 are hidden.	Балансы меньше $1 скрыты.	$1 से कम के बैलेंस छिपे हैं।
+Copied	Скопировано	कॉपी हो गया
+Couldn't load	Не удалось загрузить	लोड नहीं हो सका

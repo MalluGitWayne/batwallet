@@ -10,6 +10,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,9 +18,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,8 +53,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.zxing.BarcodeFormat
 import com.journeyapps.barcodescanner.BarcodeView
-import kotlinx.coroutines.launch
 import com.journeyapps.barcodescanner.DefaultDecoderFactory
+import kotlinx.coroutines.launch
 
 /** Full-screen, portrait QR scanner with a plain rounded frame. "Import photo" reads a QR code from a saved image. */
 @Composable
@@ -94,7 +95,10 @@ fun ScannerScreen(onResult: (String) -> Unit, onClose: () -> Unit) {
     }
     BackHandler(onBack = onClose)
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+        // Held sideways there's no room under the frame: the text and button go beside it.
+        val sideways = maxWidth > maxHeight
+        val beside = (maxWidth - maxHeight * 0.68f) / 2
         if (granted) {
             val lifecycle = LocalLifecycleOwner.current.lifecycle
             val onScan by rememberUpdatedState(onResult)
@@ -133,11 +137,10 @@ fun ScannerScreen(onResult: (String) -> Unit, onClose: () -> Unit) {
                 drawRoundRect(Color.White.copy(alpha = 0.9f), topLeft, Size(side, side), radius, style = Stroke(2.dp.toPx()))
             }
         }
-        TextButton(onClick = onClose, modifier = Modifier.statusBarsPadding().padding(8.dp)) {
-            Text("Close", color = Color.White)
-        }
+        Box(Modifier.safeDrawingPadding().padding(Space.s)) { IconAction(R.drawable.ic_x, "Close", onClose, tint = Color.White) }
         Column(
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 36.dp).fillMaxWidth(),
+            if (sideways) Modifier.align(Alignment.CenterEnd).width(beside).safeDrawingPadding().padding(Space.m)
+            else Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = Space.xl).fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (refused && !granted) {
@@ -157,11 +160,7 @@ fun ScannerScreen(onResult: (String) -> Unit, onClose: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
             )
             Spacer(Modifier.height(14.dp))
-            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
-                androidx.compose.material3.OutlinedButton(onClick = { pickImage.launch("image/*") }, enabled = !reading) {
-                    Text("Import photo", color = Color.White)
-                }
-            }
+            SecondaryButton("Import photo", { pickImage.launch("image/*") }, enabled = !reading)
         }
     }
 }
@@ -223,7 +222,7 @@ fun QrImage(text: String, modifier: Modifier = Modifier) {
     if (bmp != null) {
         Image(
             bmp.asImageBitmap(), contentDescription = tr("QR code"),
-            modifier = modifier.clip(RoundedCornerShape(16.dp)).background(Color.White).padding(10.dp),
+            modifier = modifier.clip(Radius.m).background(Color.White).padding(10.dp),
         )
     }
 }

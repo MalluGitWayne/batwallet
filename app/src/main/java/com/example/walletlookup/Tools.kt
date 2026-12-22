@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -54,12 +54,12 @@ fun AddressChooser(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 found.forEach { a ->
                     Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onPick(a) }.padding(vertical = 10.dp, horizontal = 4.dp),
+                        Modifier.fillMaxWidth().clip(Radius.m).clickable(role = Role.Button) { onPick(a) }.padding(Space.s),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            NetworkIcon(labelOf(a), 18.dp)
-                            Spacer(Modifier.width(6.dp))
-                            Text(labelOf(a), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            NetworkIcon(labelOf(a), 24.dp)
+                            Spacer(Modifier.width(Space.s))
+                            Text(labelOf(a), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                         }
                         Text(rawAddress(a), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
                     }
@@ -121,12 +121,13 @@ fun TxCheckDialog(initial: String = "", onFound: (TxInfo) -> Unit, onDismiss: ()
                     value = hash, onValueChange = { hash = it.trim(); error = null; unreachable = false; job?.cancel(); busy = false },
                     singleLine = true,
                     label = { Text("Transaction ID") },
+                    trailingIcon = {
+                        IconAction(R.drawable.ic_clipboard_paste, "Paste", {
+                            clipboard.getText()?.text?.trim()?.let { hash = it; error = null; unreachable = false; job?.cancel(); busy = false }
+                        }, tint = MaterialTheme.colorScheme.primary)
+                    },
                     textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                 )
-                TextButton(onClick = { clipboard.getText()?.text?.trim()?.let { hash = it; error = null; unreachable = false; job?.cancel(); busy = false } },
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-                    Text("Paste")
-                }
                 if (busy) Row(verticalAlignment = Alignment.CenterVertically) {
                     BatSpinner(size = 16.dp)
                     Spacer(Modifier.width(10.dp))
@@ -238,28 +239,29 @@ fun SendCheckDialog(onOpen: (String) -> Unit, onDismiss: () -> Unit) {
                     value = input, onValueChange = { input = it.trim(); lines = null; incomplete = false; job?.cancel(); busy = false },
                     singleLine = true,
                     label = { Text("Address you'll send to") },
+                    trailingIcon = {
+                        IconAction(R.drawable.ic_clipboard_paste, "Paste", {
+                            clipboard.getText()?.text?.trim()?.let { input = it; lines = null; check() }
+                        }, tint = MaterialTheme.colorScheme.primary)
+                    },
                     textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                 )
-                TextButton(onClick = { clipboard.getText()?.text?.trim()?.let { input = it; lines = null; check() } },
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("Paste") }
                 if (busy) Row(verticalAlignment = Alignment.CenterVertically) {
                     BatSpinner(size = 16.dp)
                     Spacer(Modifier.width(10.dp))
                     Text("Checking…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                lines?.forEach { (level, text) ->
-                    val color = when (level) {
-                        Level.BAD -> MaterialTheme.colorScheme.error
-                        Level.WARN -> Caution
-                        Level.GOOD -> InGreen
-                        Level.INFO -> MaterialTheme.colorScheme.onSurfaceVariant
-                    }
+                // Anything dangerous first, in the same solid red banner as on the address's own page.
+                val bad = lines.orEmpty().filter { it.first == Level.BAD }.map { it.second }
+                if (bad.isNotEmpty()) {
+                    if (detect(cleanAddress(input)) == null) Text(bad.first(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, translate = false)
+                    else Notice(Tone.Danger, "Don't send money here", bad.joinToString("\n") { it.removeSuffix(" · " + tr("don't send")) })
+                }
+                lines?.filter { it.first != Level.BAD }?.forEach { (level, text) ->
                     Row {
-                        Text(when (level) { Level.GOOD -> "✓"; Level.INFO -> "i"; Level.WARN -> "!"; Level.BAD -> "✕" },
-                            color = color, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                            modifier = Modifier.width(22.dp))
-                        androidx.compose.material3.Text(text, style = MaterialTheme.typography.bodyMedium,
-                            color = if (level == Level.BAD) color else MaterialTheme.colorScheme.onSurface)
+                        BatIcon(levelIcon(level), tint = levelColor(level))
+                        Spacer(Modifier.width(Space.s))
+                        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, translate = false)
                     }
                 }
             }
@@ -296,9 +298,12 @@ fun CompareDialog(onDismiss: () -> Unit) {
                         OutlinedTextField(
                             value = if (first) a else b, onValueChange = { if (first) a = it else b = it }, singleLine = true,
                             label = { Text(if (first) "First" else "Second") }, modifier = Modifier.weight(1f),
+                            trailingIcon = {
+                                IconAction(R.drawable.ic_clipboard_paste, "Paste", { clipboard.getText()?.text?.let { if (first) a = it else b = it } },
+                                    tint = MaterialTheme.colorScheme.primary)
+                            },
                             textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                         )
-                        TextButton(onClick = { clipboard.getText()?.text?.let { if (first) a = it else b = it } }) { Text("Paste") }
                     }
                 }
                 if (x.isNotEmpty() && y.isNotEmpty()) {
@@ -307,10 +312,12 @@ fun CompareDialog(onDismiss: () -> Unit) {
                     val diff = (0 until maxOf(x.length, y.length)).count { i ->
                         !x.getOrNull(i).toString().equals(y.getOrNull(i).toString(), ignoreCase = caseless)
                     }
-                    Text(
-                        if (same) "✓ " + tr("Same address") else "✗ " + tr("Different") + " · $diff " + tr(if (diff == 1) "character" else "characters"),
-                        fontWeight = FontWeight.SemiBold, color = if (same) InGreen else OutRed,
-                    )
+                    Row(Modifier.padding(top = Space.s), verticalAlignment = Alignment.CenterVertically) {
+                        BatIcon(if (same) R.drawable.ic_check else R.drawable.ic_octagon_x, tint = if (same) InGreen else OutRed)
+                        Spacer(Modifier.width(Space.s))
+                        Text(if (same) tr("Same address") else tr("Different") + " · $diff " + tr(if (diff == 1) "character" else "characters"),
+                            style = MaterialTheme.typography.titleSmall, color = if (same) InGreen else OutRed, translate = false)
+                    }
                     if (!same) {
                         listOf(x to y, y to x).forEach { (s, other) ->
                             Text(
