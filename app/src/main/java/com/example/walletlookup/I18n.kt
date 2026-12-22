@@ -71,7 +71,7 @@ val TIPS: Map<String, List<String>> = mapOf(
         "Choose the theme, language and currency here.",
         "Turn on payment alerts and the daily summary.",
         "Lock the app with your fingerprint.",
-        "Export a backup before changing phones. It keeps your wallets, folders and API key.",
+        "Export a backup before changing phones. It keeps your wallets, folders and settings.",
     ),
 )
 

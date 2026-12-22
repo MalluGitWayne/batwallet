@@ -144,9 +144,20 @@ private fun qrCard(context: Context, name: String?, network: String, raw: String
 /** Square QR with high error correction, so a logo can sit in the middle and it still scans. */
 private fun brandedQr(text: String, size: Int): Bitmap =
     crispQr(text, size, com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.H, quiet = 1)
+
+/**
+ * One quoted text cell of a CSV file. Text starting with = + - or @ gets a ' in front: a spreadsheet would run it as a
+ * formula, and names, notes and token symbols can come from someone else (a backup, a spam token).
+ */
+internal fun csvCell(s: String?): String {
+    val v = s.orEmpty()
+    val safe = if (v.trimStart().firstOrNull()?.let { it in "=+-@" } == true || v.firstOrNull()?.let { it == '\t' || it == '\r' } == true) "'$v" else v
+    return "\"" + safe.replace("\"", "\"\"") + "\""
+}
+
 /** Exports loaded transfers as a CSV file (opens the share sheet: save to Drive, email, etc.). */
 fun shareHistoryCsv(context: Context, name: String?, address: String, history: List<History>) {
-    fun q(s: String?) = "\"" + (s ?: "").replace("\"", "\"\"") + "\""
+    fun q(s: String?) = csvCell(s)
     val csv = buildString {
         appendLine("network,date,direction,amount,coin,from,to,transaction")
         history.forEach { h ->
@@ -177,9 +188,9 @@ fun shareHistoryCsv(context: Context, name: String?, address: String, history: L
  * network, in/out, amount, coin, value in USDT, from, to, transaction ID and your note.
  */
 fun paymentsCsv(store: Store): String {
-    fun q(v: String) = "\"" + v.replace("\"", "\"\"") + "\""
+    fun q(v: String) = csvCell(v)
     val fmtDate = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(java.time.ZoneId.systemDefault())
-    val rows = store.loadAddresses().filter { !it.contact }.flatMap { w -> store.loadActivity(w.address).map { w to it } }
+    val rows = distinctPayments(store.loadAddresses().filter { !it.contact }.map { it to store.loadActivity(it.address) })
         .sortedByDescending { it.second.time }
     return buildString {
         append("Date,Wallet,Network,Direction,Amount,Coin,Value (USDT),From,To,Transaction ID,Note\n")

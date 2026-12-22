@@ -369,7 +369,11 @@ class MainActivity : FragmentActivity() {
 
     /** With the lock on, the Recents card shows no picture of the app (balances), like a banking app. */
     private fun updateRecentsPreview() {
-        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!(lockEnabled && canAuthenticate()))
+        val show = !(lockEnabled && canAuthenticate())
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(show)
+        // Before Android 13 only a "secure" window keeps its picture out of Recents (it also blocks screenshots).
+        else if (show) window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        else window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
     }
 
     override fun onStop() {
@@ -1054,7 +1058,7 @@ private fun App(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            message = if (results.isEmpty()) "Lookup failed: ${e.message}" else "Couldn't refresh. Showing last saved balances."
+            message = if (results.isEmpty()) tr("Lookup failed") + ": " + tr(failureReason(e)) else "Couldn't refresh. Showing last saved balances."
         } finally {
             if (lookupRuns.get() == thisRun) loading = false
         }
@@ -1382,6 +1386,12 @@ private fun App(
                         // A file that lists an address twice must not save it twice (two rows with one key crash the list).
                         // 0x addresses ignore letter case: 0xAbC… from this phone and 0xabc… from the backup are one.
                         val added = imported.filter { sameKey(it.address) !in known }.distinctBy { sameKey(it.address) }
+                        // A new phone (nothing saved yet) also gets the backup's settings; otherwise yours stay.
+                        if (saved.isEmpty()) {
+                            store.importSettings(json)
+                            hideSmall = store.hideSmall
+                            walletSort = store.walletSort
+                        }
                         updateSaved(saved + added)
                         // The backup's folder order: yours stays, folders only the backup knew are added after it.
                         groupOrder = store.importGroupOrder(json)
@@ -2753,6 +2763,8 @@ private fun SettingsTab(
     var backupMessage by remember { mutableStateOf<String?>(null) }
     var keyText by remember { mutableStateOf(store.etherscanKey) }
     var savedKey by remember { mutableStateOf(store.etherscanKey) }
+    var tronText by remember { mutableStateOf(store.tronKey) }
+    var tronSaved by remember { mutableStateOf(store.tronKey) }
     val scope = rememberCoroutineScope()
     // Switching currency: its exchange rate loads first; the old currency stays until it has.
     // The currency whose rate is loading (shown on its row).
@@ -2818,19 +2830,35 @@ private fun SettingsTab(
             System.currentTimeMillis().let { store.lastBackup = it; onBackedUp(it) }
             tr("Backup saved") + " (${saved.size})."
         } catch (e: Exception) {
-            "Couldn't save the backup: ${e.message}"
+            tr("Couldn't save the file") + ": ${e.message}"
         }
     }
+    var alertMin by remember { mutableIntStateOf(store.alertMin) }
+    var bigPay by remember { mutableIntStateOf(store.bigPayment) }
     fun restore(text: String) {
         backupMessage = try {
             val list = parseBackup(text)
+            val skipped = backupSkipped(text)
+            val firstWallets = saved.isEmpty()
             val added = onImport(list, text)
+            if (firstWallets) {
+                // onImport restored the settings; show them.
+                onThemeChange(store.theme)
+                I18n.lang = store.language
+                alertMin = store.alertMin
+                bigPay = store.bigPayment
+                parseBackupCurrency(text)?.let(::pickCurrency)
+            }
             parseBackupKey(text).takeIf { it.isNotEmpty() && savedKey.isEmpty() }?.let { k ->
                 store.etherscanKey = k; etherscanKey = k; keyText = k; savedKey = k
             }
-            tr("Restored") + " $added · " + tr("already saved") + " ${list.size - added}."
+            parseBackupTronKey(text).takeIf { it.isNotEmpty() && tronSaved.isEmpty() }?.let { k ->
+                store.tronKey = k; tronGridKey = k; tronText = k; tronSaved = k
+            }
+            tr("Restored") + " $added · " + tr("already saved") + " ${list.size - added}." +
+                if (skipped > 0) " " + tr("Not addresses, left out:") + " $skipped." else ""
         } catch (e: Exception) {
-            "That file isn't a Batwallet backup (${e.message})."
+            tr("That file isn't a Batwallet backup.")
         }
     }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -2840,10 +2868,8 @@ private fun SettingsTab(
     }
     var alerts by remember { mutableStateOf(store.alertsEnabled && Alerts.canNotify(context)) }
     var instant by remember { mutableStateOf(store.instantAlerts) }
-    var alertMin by remember { mutableIntStateOf(store.alertMin) }
     var screenOffLock by remember { mutableStateOf(store.lockOnScreenOff) }
     var daily by remember { mutableStateOf(store.dailySummary) }
-    var bigPay by remember { mutableIntStateOf(store.bigPayment) }
     var crash by remember { mutableStateOf(BatApp.lastCrash(context)) }
     var batteryOk by remember { mutableStateOf(Alerts.ignoresBatteryLimits(context)) }
 
@@ -3047,8 +3073,6 @@ private fun SettingsTab(
                 if (savedKey.isNotEmpty()) TextButton(onClick = { keyText = ""; store.etherscanKey = ""; etherscanKey = ""; savedKey = "" }) { Text("Clear") }
             }
         }
-        var tronText by remember { mutableStateOf(store.tronKey) }
-        var tronSaved by remember { mutableStateOf(store.tronKey) }
         SettingGroup("TronGrid API key", tr(if (tronSaved.isEmpty()) "Not set" else "Set"), open == "trongrid", { toggle("trongrid") }) {
             Text(
                 "Optional. Without a key TronGrid allows little and sometimes refuses, so Tron history and payment details can be late. A free key from trongrid.io lifts that.",
@@ -3087,7 +3111,8 @@ private fun SettingsTab(
                         if (pw.isNotEmpty()) OutlinedTextField(value = pw2, onValueChange = { pw2 = it }, singleLine = true,
                             label = { Text("Repeat password") }, isError = pw2.isNotEmpty() && pw2 != pw,
                             visualTransformation = hideMask)
-                        if (pw.isNotEmpty()) Text("Without this password the backup can't be opened.",
+                        Text(if (pw.isNotEmpty()) "Without this password the backup can't be opened."
+                            else "Without a password anyone with the file can read it, and your API keys are left out.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
@@ -3095,7 +3120,7 @@ private fun SettingsTab(
                     TextButton(enabled = !busy && (pw.isEmpty() || pw == pw2), onClick = {
                         busy = true
                         scope.launch {
-                            val json = store.exportJson()
+                            val json = store.exportJson(withKeys = pw.isNotEmpty())
                             exportContent = if (pw.isEmpty()) json
                             else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { BackupCrypto.encrypt(json, pw) }
                             exportLocked = pw.isNotEmpty()
@@ -3257,7 +3282,7 @@ private fun SettingsTab(
 
 }
 
-private val LANGUAGES = listOf("en" to "English", "ru" to "Русский", "hi" to "हिन्दी")
+internal val LANGUAGES = listOf("en" to "English", "ru" to "Русский", "hi" to "हिन्दी")
 
 /** A titled card holding a few Settings rows. */
 @Composable
@@ -3368,7 +3393,7 @@ private fun NetworkPicker(onDismiss: () -> Unit, onPick: (String?) -> Unit) {
 fun copyAddress(context: Context, address: String) {
     val cm = context.getSystemService(android.content.ClipboardManager::class.java)
     cm.setPrimaryClip(android.content.ClipData.newPlainText("Address", rawAddress(address)))
-    android.widget.Toast.makeText(context, "Address copied", android.widget.Toast.LENGTH_SHORT).show()
+    android.widget.Toast.makeText(context, tr("Address copied"), android.widget.Toast.LENGTH_SHORT).show()
 }
 
 /** Pages opened on top (history, a transaction) slide in gently instead of popping up. */

@@ -93,4 +93,19 @@ class AddressCheckTest {
         assertEquals(listOf("y"), parseBackup(json).map { it.name })
         assertEquals(1, backupSkipped(json))
     }
+
+    @Test fun `text in a CSV can't run as a formula`() {
+        assertEquals("\"'=HYPERLINK(\"\"x\"\")\"", csvCell("=HYPERLINK(\"x\")"))
+        listOf("+1", "-1", "@a", " =1", "\tx").forEach { assertTrue(it, csvCell(it).startsWith("\"'")) }
+        assertEquals("\"Ali's wallet\"", csvCell("Ali's wallet"))
+        assertEquals("\"\"", csvCell(null))
+    }
+
+    @Test fun `a backup's currency and keys are read only when they are there`() {
+        assertEquals(Fiat.INR, parseBackupCurrency("""{"wallets":[],"settings":{"currency":"INR"}}"""))
+        assertNull(parseBackupCurrency("""{"wallets":[],"settings":{"currency":"nope"}}"""))
+        assertNull(parseBackupCurrency("""{"wallets":[]}"""))
+        assertEquals("", parseBackupTronKey("""{"wallets":[]}"""))
+        assertEquals("k", parseBackupTronKey("""{"wallets":[],"trongrid_key":"k"}"""))
+    }
 }

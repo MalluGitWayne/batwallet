@@ -70,6 +70,14 @@ fun backupSkipped(json: String): Int {
 fun parseBackupKey(json: String): String =
     runCatching { JSONObject(json.trim()).optString("etherscan_key", "").trim() }.getOrDefault("")
 
+/** The TronGrid key saved in a backup file (empty when the backup has none). */
+fun parseBackupTronKey(json: String): String =
+    runCatching { JSONObject(json.trim()).optString("trongrid_key", "").trim() }.getOrDefault("")
+
+/** The display currency saved in a backup file, null when it has none (its rate must load before it's used). */
+fun parseBackupCurrency(json: String): Fiat? =
+    runCatching { Fiat.valueOf(JSONObject(json.trim()).getJSONObject("settings").getString("currency")) }.getOrNull()
+
 /** The folder order saved in a backup file (empty when the backup has none, e.g. a bare list of wallets). */
 fun parseBackupGroupOrder(json: String): List<String> = runCatching {
     val arr = JSONObject(json.trim()).optJSONArray("group_order") ?: return emptyList()
@@ -408,8 +416,38 @@ class Store(context: Context) {
         get() = prefs.getString("trongrid_key", "").orEmpty()
         set(v) = prefs.edit().putString("trongrid_key", v).apply()
 
-    /** Saved wallets as a JSON backup file. */
-    fun exportJson(): String {
+    /**
+     * How the app looks and when it alerts, for a backup. The lock and whether alerts are on stay out: a file must
+     * not loosen the first, and the second needs this phone's permission.
+     */
+    private fun settingsJson(): JSONObject = JSONObject()
+        .put("theme", theme.name).put("language", language).put("currency", currency.name)
+        .put("hide_small", hideSmall).put("wallet_sort", walletSort.name)
+        .put("alert_min", alertMin).put("big_payment", bigPayment)
+        .put("quiet_hours", quietHours).put("quiet_from", quietFrom).put("quiet_to", quietTo)
+
+    /**
+     * Restores [settingsJson] from a backup, each only when it's there and valid (older backups have none). The
+     * currency isn't set here: its exchange rate has to load first ([parseBackupCurrency]).
+     */
+    fun importSettings(json: String) {
+        val o = runCatching { JSONObject(json.trim()).optJSONObject("settings") }.getOrNull() ?: return
+        runCatching { ThemeMode.valueOf(o.getString("theme")) }.onSuccess { theme = it }
+        o.optString("language").takeIf { l -> LANGUAGES.any { it.first == l } }?.let { language = it }
+        if (o.has("hide_small")) hideSmall = o.optBoolean("hide_small")
+        runCatching { WalletSort.valueOf(o.getString("wallet_sort")) }.onSuccess { walletSort = it }
+        o.optInt("alert_min", -1).takeIf { it >= 0 }?.let { alertMin = it }
+        o.optInt("big_payment", -1).takeIf { it >= 0 }?.let { bigPayment = it }
+        if (o.has("quiet_hours")) quietHours = o.optBoolean("quiet_hours")
+        o.optInt("quiet_from", -1).takeIf { it in 0..23 }?.let { quietFrom = it }
+        o.optInt("quiet_to", -1).takeIf { it in 0..23 }?.let { quietTo = it }
+    }
+
+    /**
+     * Saved wallets and settings as a JSON backup file. [withKeys]: also your API keys; only for a file that gets a
+     * password, since anyone can read the others.
+     */
+    fun exportJson(withKeys: Boolean = false): String {
         val arr = JSONArray()
         loadAddresses().forEach {
             arr.put(JSONObject().put("name", it.name).put("address", it.address).put("group", it.group)
@@ -417,7 +455,8 @@ class Store(context: Context) {
                 .put("archived", it.archived).put("muted", it.muted).put("silent", it.silent))
         }
         return JSONObject().put("app", "Batwallet").put("version", 2).put("wallets", arr)
-            .put("etherscan_key", etherscanKey).put("group_order", JSONArray(groupOrder))
+            .put("group_order", JSONArray(groupOrder)).put("settings", settingsJson())
+            .apply { if (withKeys) put("etherscan_key", etherscanKey).put("trongrid_key", tronKey) }
             .put("tx_notes", JSONObject(txNotes())).toString(2)
     }
 
