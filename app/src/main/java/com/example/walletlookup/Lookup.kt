@@ -28,7 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
 /**
- * Address uamilies the app understands. One address can live on several networks
+ * Address families the app understands. One address can live on several networks
  * (every 0x… address works on all EVM chains; old 1…/3… Bitcoin addresses also exist on Bitcoin Cash),
  * so a family is looked up on all of its networks and shown as one card.
  */
@@ -93,7 +93,7 @@ internal fun balancesOf(results: List<ChainResult>): Map<String, BigDecimal> =
 
 data class WalletTotals(val usdt: BigDecimal, val usd: BigDecimal?)
 
-/** A saved lookup result and when it was uetched (epoch millis). */
+/** A saved lookup result and when it was fetched (epoch millis). */
 data class Cached(val results: List<ChainResult>, val time: Long) {
     // Worked out once: it's read for every row, sort comparison and header on each redraw. (Not part of equals.)
     val totals: WalletTotals = totalsOf(results)
@@ -443,9 +443,9 @@ private fun evm(c: EvmChain, a: String): ChainResult {
     val batch = JSONArray()
         .put(call(1, "eth_getBalance", JSONArray().put(a).put("latest")))
         .put(call(2, "eth_getTransactionCount", JSONArray().put(a).put("latest")))
-    val balanceOu = "0x70a08231" + a.removePrefix("0x").lowercase().padStart(64, '0')
+    val balanceOf = "0x70a08231" + a.removePrefix("0x").lowercase().padStart(64, '0')
     c.tokens.forEachIndexed { i, t ->
-        batch.put(call(10 + i, "eth_call", JSONArray().put(JSONObject().put("to", t.contract).put("data", balanceOu)).put("latest")))
+        batch.put(call(10 + i, "eth_call", JSONArray().put(JSONObject().put("to", t.contract).put("data", balanceOf)).put("latest")))
     }
 
     // Each RPC in turn. A node that answers the batch but refuses a call inside it (rate limit, a bad batch) counts
