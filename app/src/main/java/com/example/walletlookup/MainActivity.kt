@@ -54,6 +54,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -67,6 +68,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
@@ -1645,6 +1648,7 @@ private fun HomeTab(
                             .background(MaterialTheme.colorScheme.primaryContainer)
                             .combinedClickable(
                                 onClick = { if (!onPaste(clipboard.getText()?.text.orEmpty())) showRecent = true },
+                                onLongClickLabel = tr("More"),
                                 onLongClick = { showRecent = true },
                             ),
                         horizontalArrangement = Arrangement.Center,
@@ -1856,7 +1860,9 @@ private fun TotalHeader(
                 val up = ch.usd.signum() >= 0
                 val sign = if (up) "+" else "−"
                 val pct = String.format(Locale.US, "%.2f", kotlin.math.abs(ch.percent))
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                // Large text: "today" goes to the next line instead of being broken in the middle.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(top = 8.dp)) {
                     Text(
                         hideable("$sign${money(ch.usd.abs())} ($sign$pct%)"),
                         style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
@@ -1864,7 +1870,6 @@ private fun TotalHeader(
                         modifier = Modifier.clip(RoundedCornerShape(50)).background((if (up) UpGreen else DownRed).copy(alpha = 0.13f))
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                     )
-                    Spacer(Modifier.width(8.dp))
                     Text(tr("today"), style = MaterialTheme.typography.labelLarge, color = Muted)
                 }
             }
@@ -2229,6 +2234,7 @@ private fun WalletsTab(
                                                 onCollapsedChange(collapsed)
                                             },
                                             // Hold to drag the folder; hold without moving opens its menu.
+                                            onLongClickLabel = tr("More"),
                                             onLongClick = { if (!canDragFolder && group.isNotBlank()) folderMenu = true },
                                         )
                                         .then(if (canDragFolder) Modifier.reorderable(drag, "group:$group", pg.orderedNames.map { "group:$it" }, swapFolder) {
@@ -2410,6 +2416,7 @@ private fun WalletRow(
             .combinedClickable(
                 onClick = { if (selectMode) onToggleSelect() else onPick(item) },
                 // With hold-and-drag on, the drag gesture opens the menu itself when you hold without moving.
+                onLongClickLabel = tr("More"),
                 onLongClick = { if (selectMode) onToggleSelect() else if (holdDrag == null) menu = true },
             )
             .then(dragging)
@@ -2471,7 +2478,7 @@ private fun WalletRow(
 /** Text tab with a line under the selected one. */
 @Composable
 private fun UnderlineTab(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Column(modifier.clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.selectable(selected = selected, role = Role.Tab, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(label, style = MaterialTheme.typography.titleSmall,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2717,7 +2724,8 @@ private fun WalletDialog(
 @Composable
 private fun RadioRow(selected: Boolean, title: String, subtitle: String? = null, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().selectable(selected = selected, onClick = onClick).padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .heightIn(min = 48.dp).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RadioButton(selected = selected, onClick = null)
@@ -3226,7 +3234,7 @@ private fun SettingsTab(
                                     android.widget.Toast.LENGTH_LONG).show()
                                 SelfUpdate.openInstallPermission(context)
                             }
-                            else -> SelfUpdate.start(context, apk!!, latest.version)
+                            else -> SelfUpdate.start(context, apk!!, latest.version, latest.sha256)
                         }
                     }) { Text("Update") }
                 }
@@ -3349,14 +3357,20 @@ private fun SettingGroup(title: String, summary: String, expanded: Boolean, onTo
 
 @Composable
 private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    // The whole row is the switch: easier to hit, and a screen reader says its name, state and "switch" together.
+    Row(
+        Modifier.fillMaxWidth().toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .heightIn(min = 48.dp).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Column(Modifier.weight(1f)) {
             Text(tr(title))
             if (subtitle != null) {
                 Text(tr(subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 

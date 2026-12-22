@@ -61,8 +61,8 @@ object SelfUpdate {
     /** The last confirm screen, so the dialog's Install button can open it again if it was closed. */
     var lastConfirm: Intent? = null
 
-    /** Starts downloading and installing [url]; does nothing while a download is running (an install can be retried). */
-    fun start(context: Context, url: String, newVersion: String) {
+    /** Starts downloading and installing [url] (whose file must match [sha256], when GitHub gave one); does nothing while a download is running (an install can be retried). */
+    fun start(context: Context, url: String, newVersion: String, sha256: String? = null) {
         if (state is State.Downloading) return
         job?.cancel()
         version = newVersion
@@ -77,7 +77,7 @@ object SelfUpdate {
             installerAnswered = false
             for (n in 1..5) {
                 withContext(Dispatchers.Main) { attempt = n; state = State.Downloading(0, 0) }
-                error = downloadAndInstall(app, url)
+                error = downloadAndInstall(app, url, sha256)
                 if (error == null || error.startsWith("Not a Batwallet") || error.startsWith("This APK") ||
                     error.startsWith(INSTALL_FAILED) || error == "You already have this version" || error == "Not enough storage") break
             }
@@ -126,13 +126,14 @@ object SelfUpdate {
     fun trusted(url: String?) = url != null && url.startsWith("$GITHUB_URL/releases/download/") && url.endsWith(".apk")
 
     /** Downloads and starts the install; returns an error message, or null once Android's installer has it. */
-    private suspend fun downloadAndInstall(context: Context, url: String): String? =
+    private suspend fun downloadAndInstall(context: Context, url: String, sha256: String?): String? =
         withContext(Dispatchers.IO) {
             if (!trusted(url)) return@withContext "Not a Batwallet release"
             val file = File(context.getExternalFilesDir(null) ?: context.cacheDir, FILE)
             try {
                 download(context, url, file)
                 ensureActive()
+                if (sha256 != null && fileSha256(file) != sha256) return@withContext "The download is damaged. Try again."
                 check(context, file)?.let { return@withContext it }
                 install(context, file)
                 null
@@ -218,6 +219,16 @@ object SelfUpdate {
         val ours = mine.signingInfo?.apkContentsSigners?.map { sha256(it.toByteArray()) }?.toSet()
         if (theirs != null && ours != null && theirs != ours) return "This APK isn't signed with Batwallet's key"
         return null
+    }
+
+    /** SHA-256 of [file] in hex, read in pieces (the APK is several MB). */
+    internal fun fileSha256(file: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) { val n = input.read(buffer); if (n < 0) break; md.update(buffer, 0, n) }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun sha256(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }

@@ -1,7 +1,8 @@
 package com.example.walletlookup
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -171,12 +172,12 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     val p = LocalPalette.current
     val track = if (p.isLight) Color(0xFFE3E3E8) else if (p.black) Color(0xFF1C1C1E) else Color(0xFF2C2C2E)
     val thumb = if (p.isLight) Color.White else Color(0xFF5A5A5F)
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(track).padding(2.dp)) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(track).padding(2.dp).selectableGroup()) {
         options.forEachIndexed { i, label ->
             Box(
                 Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
                     .background(if (i == selected) thumb else Color.Transparent)
-                    .clickable { onSelect(i) }.padding(vertical = 8.dp),
+                    .selectable(selected = i == selected, role = androidx.compose.ui.semantics.Role.Tab) { onSelect(i) }.padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(

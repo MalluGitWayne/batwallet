@@ -15,7 +15,13 @@ const val GITHUB_REPO = "MalluGitWayne/batwallet"
 const val GITHUB_URL = "https://github.com/$GITHUB_REPO"
 
 /** The newest published version: its number, the APK to download, and the release page. */
-data class Release(val version: String, val apkUrl: String?, val pageUrl: String, val notes: String = "")
+data class Release(val version: String, val apkUrl: String?, val pageUrl: String, val notes: String = "",
+    /** SHA-256 of the APK as GitHub recorded it at upload (lower-case hex), null when it gives none. */
+    val sha256: String? = null)
+
+/** The hex part of GitHub's "sha256:7a77…", or null when it's another kind of digest or missing. */
+internal fun sha256Digest(digest: String): String? =
+    digest.lowercase().removePrefix("sha256:").takeIf { d -> d.length == 64 && d.all { it in '0'..'9' || it in 'a'..'f' } }
 
 /** Latest release from GitHub (public API, no account needed). Null when it can't be reached. */
 suspend fun latestRelease(): Release? = withContext(Dispatchers.IO) {
@@ -23,8 +29,9 @@ suspend fun latestRelease(): Release? = withContext(Dispatchers.IO) {
         val j = JSONObject(http("https://api.github.com/repos/$GITHUB_REPO/releases/latest"))
         val assets = j.optJSONArray("assets")
         val apk = (0 until (assets?.length() ?: 0)).map { assets!!.getJSONObject(it) }
-            .firstOrNull { it.optString("name").endsWith(".apk") }?.optString("browser_download_url")
-        Release(j.getString("tag_name").removePrefix("v"), apk, j.optString("html_url", "$GITHUB_URL/releases"), j.optString("body"))
+            .firstOrNull { it.optString("name").endsWith(".apk") }
+        Release(j.getString("tag_name").removePrefix("v"), apk?.optString("browser_download_url"),
+            j.optString("html_url", "$GITHUB_URL/releases"), j.optString("body"), apk?.optString("digest")?.let(::sha256Digest))
     }.getOrNull()
 }
 

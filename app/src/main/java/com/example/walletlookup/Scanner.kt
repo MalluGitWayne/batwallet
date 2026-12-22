@@ -222,7 +222,7 @@ fun QrImage(text: String, modifier: Modifier = Modifier) {
     val bmp = remember(text) { runCatching { crispQr(text, 720) }.getOrNull() }
     if (bmp != null) {
         Image(
-            bmp.asImageBitmap(), contentDescription = null,
+            bmp.asImageBitmap(), contentDescription = tr("QR code"),
             modifier = modifier.clip(RoundedCornerShape(16.dp)).background(Color.White).padding(10.dp),
         )
     }

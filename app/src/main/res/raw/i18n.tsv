@@ -171,7 +171,7 @@ Pull down to refresh all balances.	Потяните вниз, чтобы обн�
 Tap a recent transaction to see who paid, who received, and follow the money.	Нажмите на транзакцию, чтобы увидеть, кто платил, кто получил, и проследить деньги дальше.	किसने भेजा, किसने पाया, यह देखने और पैसे का रास्ता देखने के लिए किसी हाल के लेन-देन पर टैप करें।
 Choose the theme, language and currency here.	Здесь выбираются тема, язык и валюта.	यहां थीम, भाषा और मुद्रा चुनें।
 Turn on payment alerts and the daily summary.	Включите уведомления о платежах и ежедневную сводку.	भुगतान अलर्ट और दैनिक सारांश चालू करें।
-Export a backup before changing phones. It keeps your wallets, folders and API key.	Сделайте резервную копию перед сменой телефона. В ней сохраняются кошельки, папки и API-ключ.	फ़ोन बदलने से पहले बैकअप एक्सपोर्ट करें। इसमें आपके वॉलेट, फ़ोल्डर और API कुंजी रहते हैं।
+Export a backup before changing phones. It keeps your wallets, folders and settings.	Сделайте резервную копию перед сменой телефона. В ней ваши кошельки, папки и настройки.	फ़ोन बदलने से पहले बैकअप निर्यात करें। इसमें आपके वॉलेट, फ़ोल्डर और सेटिंग्स रहते हैं।
 Total value	Общая стоимость	कुल मूल्य
 Share wallet	Поделиться кошельком	वॉलेट शेयर करें
 Wallet address	Адрес кошелька	वॉलेट पता
@@ -446,3 +446,19 @@ Save note	Сохранить заметку	नोट सेव करें
 Export all payments (CSV)	Экспорт всех платежей (CSV)	सभी भुगतान निर्यात करें (CSV)
 Payments exported	Платежи экспортированы	भुगतान निर्यात हो गए
 Couldn't save the file	Не удалось сохранить файл	फ़ाइल सेव नहीं हो सकी
+Some balances couldn't be refreshed.	Некоторые балансы не удалось обновить.	कुछ बैलेंस रीफ़्रेश नहीं हो सके।
+%s payments couldn't be loaded.	Не удалось загрузить платежи %s.	%s के भुगतान लोड नहीं हो सके।
+Lookup failed	Не удалось проверить	जाँच नहीं हो सकी
+Couldn't refresh. Showing last saved balances.	Не удалось обновить. Показаны последние сохранённые балансы.	रीफ़्रेश नहीं हो सका। आख़िरी सहेजे गए बैलेंस दिखाए जा रहे हैं।
+A coin's price is unavailable, so this isn't everything.	Цена одной из монет недоступна, поэтому это не вся сумма.	एक कॉइन की कीमत उपलब्ध नहीं है, इसलिए यह पूरी राशि नहीं है।
+needs payment alerts	нужны уведомления о платежах	भुगतान अलर्ट ज़रूरी
+Also part of	Также входит в	इसमें भी शामिल है:
+Its money is counted once in your total.	В общей сумме эти деньги считаются один раз.	आपके कुल में यह पैसा एक ही बार गिना जाता है।
+Not addresses, left out:	Не адреса, пропущено:	पता नहीं, छोड़े गए:
+That file isn't a Batwallet backup.	Этот файл — не резервная копия Batwallet.	यह फ़ाइल Batwallet बैकअप नहीं है।
+Allow notifications for Batwallet in the phone's settings first.	Сначала разрешите уведомления для Batwallet в настройках телефона.	पहले फ़ोन की सेटिंग्स में Batwallet के लिए सूचनाएँ चालू करें।
+This address has a typo	В этом адресе опечатка	इस पते में गलती है
+Its built-in check doesn't match, so a character is wrong or missing. Copy it again from where you got it.	Контрольная сумма не совпадает: какой-то символ неверен или пропущен. Скопируйте адрес заново.	इसकी अंदरूनी जाँच मेल नहीं खाती, यानी कोई अक्षर गलत या छूटा हुआ है। पता फिर से कॉपी करें।
+Payment alerts are off, so new payments aren't counted here.	Уведомления о платежах выключены, поэтому новые платежи здесь не учитываются.	भुगतान अलर्ट बंद हैं, इसलिए नए भुगतान यहाँ नहीं गिने जाते।
+Without a password anyone with the file can read it, and your API keys are left out.	Без пароля файл сможет прочитать любой, а API-ключи в него не попадут.	पासवर्ड के बिना फ़ाइल कोई भी पढ़ सकता है, और आपकी API कुंजियाँ शामिल नहीं होंगी।
+QR code	QR-код	QR कोड

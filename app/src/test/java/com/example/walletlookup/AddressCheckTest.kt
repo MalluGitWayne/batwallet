@@ -108,4 +108,12 @@ class AddressCheckTest {
         assertEquals("", parseBackupTronKey("""{"wallets":[]}"""))
         assertEquals("k", parseBackupTronKey("""{"wallets":[],"trongrid_key":"k"}"""))
     }
+
+    @Test fun `an update's checksum is read from GitHub and compared with the file`() {
+        val hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" // SHA-256 of "abc"
+        assertEquals(hex, sha256Digest("sha256:$hex"))
+        listOf("", "null", "md5:abc", "sha512:" + "a".repeat(128)).forEach { assertNull(it, sha256Digest(it)) }
+        val f = java.io.File.createTempFile("bat", ".apk")
+        try { f.writeText("abc"); assertEquals(hex, SelfUpdate.fileSha256(f)) } finally { f.delete() }
+    }
 }
