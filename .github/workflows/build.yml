@@ -1,5 +1,6 @@
-# Compiles the app and runs the logic checks on every push to a branch, so a change that doesn't build or breaks a
-# check shows up on its pull request before it is merged or released. Nothing is signed or published here.
+# Compiles the app, runs the logic checks and Android's lint on every push to a branch, so a change that doesn't build
+# or breaks a check shows up on its pull request before it is merged or released. The shrunk release build is made too:
+# some mistakes (a class removed by the shrinker) only show there. It is signed with a throwaway debug key and not kept.
 
 name: Build
 
@@ -24,7 +25,10 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Logic checks and a debug build
+      - name: Logic checks, lint and a debug build
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon testDebugUnitTest assembleDebug
+          ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
+
+      - name: Release build (debug-signed, only to see that it builds)
+        run: ./gradlew --no-daemon assembleRelease -PallowDebugSigning=true
