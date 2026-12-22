@@ -51,6 +51,7 @@ Made by MalluWayne with Claude.
 - **Follow the money**: tap any address in a transaction to open it
 - **Check a transaction ID** on EVM chains, Tron, Aptos, TON, Bitcoin, Litecoin or Solana: amount, from, to and status
 - **Compare two addresses** character by character
+- **Typos caught**: addresses are checked against their built-in checksum before you save or send
 - **Export history** as CSV, or open it in the blockchain explorer; export **all wallets' payments** as one CSV
 - **Notes** on transactions ("rent for May"), kept in backups
 
@@ -68,7 +69,7 @@ Made by MalluWayne with Claude.
 - **Read-only**: no private keys, no seed phrases, can't move funds
 - **Fingerprint lock** (or phone PIN) with auto-lock time and lock on screen off
 - **Hide balances** with a tap; showing them again asks for your fingerprint
-- **Backups** to a file, optionally protected with a password (AES-256-GCM)
+- **Backups** of wallets, folders, notes and settings to a file, optionally protected with a password (AES-256-GCM); API keys are only included with a password
 - No account, no server, no ads, no tracking
 
 ### Look & feel
@@ -120,7 +121,14 @@ blockchain services (and price feeds) about the addresses you look up.
 | File | What it does |
 |---|---|
 | `Theme.kt` | Themes (System / Dark / OLED / Light), per-tab accent colours, shared card and picker pieces |
-| `MainActivity.kt` | Fingerprint lock, `App()` state, Home / Wallets / Settings tabs (swipeable), dialogs, drag-to-reorder, first-run tips |
+| `MainActivity.kt` | Fingerprint lock, `App()` state shared by the tabs, bottom bar and swiping, first-run tips |
+| `HomeTab.kt` | Home: total, recent payments, the page of the address being looked at, monthly summary |
+| `WalletsTab.kt` | Saved wallets and contacts: folders, search, sorting, drag-to-reorder |
+| `SettingsTab.kt` | Settings and the rows it is made of (switch, radio, chips) |
+| `WalletDialogs.kt` | Save / edit a wallet, QR code, network picker |
+| `RecentPayments.kt` | Merging history and alerts into Home's list of recent payments |
+| `Totals.kt` | Sums that count each account and network once: totals and payment summaries |
+| `AddressCheck.kt` | Address checksums (Base58Check, bech32, CashAddr, EIP-55, Stellar, TON): catches typos |
 | `Lookup.kt` | Address detection (~30 networks), smart-paste extraction, balance lookups, prices (CoinMarketCap → Binance → Bybit → CoinGecko), currencies (`Fiat`), formatting, explorer links, `http()` |
 | `Insights.kt` | Transaction history per network, safety checks (GoPlus, Tether freeze, contract, activity), cached log-scan history for Polygon / Arbitrum / Base / Sonic (and BSC's fallback) |
 | `Extras.kt` | History for BTC, LTC, BCH, DOGE, XRP, Stellar, Algorand, Tezos, Solana; native-coin transfers; BSC stablecoin transfers (Binplorer); other tokens |
