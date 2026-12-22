@@ -34,6 +34,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -113,6 +114,10 @@ internal fun HomeTab(
     onOpenTx: (String, Transfer) -> Unit,
     /** False until the app was unlocked: a form reopened by Android mustn't open above the lock screen. */
     mayOpen: Boolean = true,
+    onAddWallet: () -> Unit = {},
+    onPin: (SavedAddress) -> Unit = {},
+    onArchive: (SavedAddress) -> Unit = {},
+    onDelete: (SavedAddress) -> Unit = {},
 ) {
     val context = LocalContext.current
     // A newer version found by the daily check (or in Settings), shown as one small line under the total.
@@ -127,6 +132,9 @@ internal fun HomeTab(
     // new address with the old one's fields (and could replace a different wallet).
     var showSave by rememberSaveable(address) { mutableStateOf(false) }
     var showRecent by remember { mutableStateOf(false) }
+    // Paste & check found nothing to use: the sheet says so.
+    var nothingCopied by remember { mutableStateOf(false) }
+    var deleting by remember(address) { mutableStateOf(false) }
 
     // On the overview the total card's sweeping light is the one updating sign, so the pull's dots only fill while
     // pulling. An opened address keeps them rippling in the gap until its own balances have loaded.
@@ -153,6 +161,17 @@ internal fun HomeTab(
                         if (type != null) TextButton(onClick = { showSave = true }, modifier = Modifier.offset(x = Space.s), contentPadding = PaddingValues(horizontal = Space.s)) {
                             Text(if (savedWallet == null) "Save" else "Edit", style = MaterialTheme.typography.titleMedium)
                         }
+                        savedWallet?.let { w ->
+                            var menu by remember { mutableStateOf(false) }
+                            Box {
+                                IconAction(R.drawable.ic_ellipsis, "More", { menu = true })
+                                BatMenu(menu, { menu = false }) {
+                                    MenuItem(if (w.pinned) "Unpin" else "Pin to top", if (w.pinned) R.drawable.ic_pin_off else R.drawable.ic_pin) { menu = false; onPin(w) }
+                                    MenuItem(if (w.archived) "Unarchive" else "Archive", R.drawable.ic_archive) { menu = false; onArchive(w) }
+                                    MenuItem("Delete", R.drawable.ic_trash_2, danger = true) { menu = false; deleting = true }
+                                }
+                            }
+                        }
                     }
                 }
             } else {
@@ -163,11 +182,11 @@ internal fun HomeTab(
             item(key = "actions") {
                 Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                     // Finds the address in whatever was copied (even a whole message), else shows recent checks.
-                    PrimaryButton("Paste & check", { if (!onPaste(clipboard.getText()?.text.orEmpty())) showRecent = true },
-                        Modifier.weight(1f).fillMaxHeight(), icon = R.drawable.ic_clipboard_paste, onLongClick = { showRecent = true })
+                    PrimaryButton("Paste & check", { if (!onPaste(clipboard.getText()?.text.orEmpty())) { nothingCopied = true; showRecent = true } },
+                        Modifier.weight(1f).fillMaxHeight(), icon = R.drawable.ic_clipboard_paste, onLongClick = { nothingCopied = false; showRecent = true })
                     IconTileButton(R.drawable.ic_scan_line, "Scan", onScan, Modifier.fillMaxHeight())
                     // Recent checks and the tools (check a transaction, compare addresses, check before sending).
-                    IconTileButton(R.drawable.ic_ellipsis, "More", { showRecent = true }, Modifier.fillMaxHeight())
+                    IconTileButton(R.drawable.ic_ellipsis, "More", { nothingCopied = false; showRecent = true }, Modifier.fillMaxHeight())
                 }
             }
             // A newer version, or a backup that's due: a quiet line each, never competing with the main button.
@@ -196,7 +215,7 @@ internal fun HomeTab(
                         onSeeAll = if (recentTx.size > 5) ({ all = true }) else null,
                     )
                     // "See all": the latest 30 across your wallets.
-                    if (all) ModalBottomSheet(onDismissRequest = { all = false }) {
+                    if (all) ModalBottomSheet(onDismissRequest = { all = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
                         Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
                             RecentTxSection(recentTx, names = addressNames, walletName = walletName,
                                 onOpen = { n, t -> all = false; onOpenTx(n, t) }, title = "All recent transactions")
@@ -204,7 +223,7 @@ internal fun HomeTab(
                     }
                 }
             }
-            if (mine.isEmpty()) item(key = "empty") { EmptyHint() }
+            if (mine.isEmpty()) item(key = "empty") { EmptyHint(onAddWallet) }
             }
             if (address.isNotEmpty()) {
                 item(key = "address") {
@@ -284,19 +303,27 @@ internal fun HomeTab(
     }
 
     if (showRecent) {
-        ModalBottomSheet(onDismissRequest = { showRecent = false }) {
+        ModalBottomSheet(onDismissRequest = { showRecent = false; nothingCopied = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(start = Space.m, end = Space.m, bottom = Space.xl)) {
+                if (nothingCopied) {
+                    // A step lighter than the sheet, like the panel below it.
+                    Notice(Tone.Neutral, "No wallet address found", "Copy a wallet address first, then tap Paste & check.")
+                    Spacer(Modifier.height(Space.m))
+                }
                 Panel {
                     NavRow(R.drawable.ic_shield_check, "Check before sending", { showRecent = false; onSendCheck() })
                     NavRow(R.drawable.ic_search, "Check transaction", { showRecent = false; onCheckTx() })
                     NavRow(R.drawable.ic_copy, "Compare addresses", { showRecent = false; onCompare() })
                 }
                 Spacer(Modifier.height(Space.m))
-                if (recent.isEmpty()) Text("Copy a wallet address first, then tap Paste & check.",
-                    style = MaterialTheme.typography.bodyMedium, color = Muted, modifier = Modifier.padding(horizontal = Space.m))
+                if (recent.isEmpty()) { if (!nothingCopied) Text("Copy a wallet address first, then tap Paste & check.",
+                    style = MaterialTheme.typography.bodyMedium, color = Muted, modifier = Modifier.padding(horizontal = Space.m)) }
                 else RecentSection(recent, { showRecent = false; onOpen(it) }, { onClearRecent(); showRecent = false })
             }
         }
+    }
+    if (deleting && savedWallet != null) {
+        ConfirmDelete(tr("Delete \"%s\"?").replace("%s", savedWallet.name), "This only removes it from this app.", { deleting = false }) { deleting = false; onDelete(savedWallet) }
     }
     if (showSave && mayOpen) {
         WalletDialog(
@@ -502,7 +529,7 @@ private fun TypoCard() = Notice(Tone.Danger, "Don't send money here", tr("This a
 
 /** This month and last month: what came in and went out (logged payments of your own wallets), in your currency. */
 @Composable
-internal fun MonthsDialog(store: Store, onDismiss: () -> Unit) {
+internal fun MonthsDialog(store: Store, onAlerts: () -> Unit, onDismiss: () -> Unit) {
     val zone = java.time.ZoneId.systemDefault()
     val thisMonth = java.time.LocalDate.now().withDayOfMonth(1)
     fun start(d: java.time.LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli()
@@ -512,7 +539,7 @@ internal fun MonthsDialog(store: Store, onDismiss: () -> Unit) {
         }
     }
     val monthName = java.time.format.DateTimeFormatter.ofPattern("LLLL yyyy", java.util.Locale.forLanguageTag(I18n.lang))
-    BatSheet("Payments by month", onDismiss) {
+    BatSheet("Payments by month", onDismiss, primary = if (store.alertsEnabled) null else "Turn on payment alerts", onPrimary = onAlerts) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.m)) {
                 rows.forEach { (m, t) ->
                     Column {

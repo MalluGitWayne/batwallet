@@ -141,6 +141,7 @@ private fun schemeFor(p: Palette): ColorScheme {
         surfaceContainer = p.panel, surfaceContainerHigh = p.panel, surfaceContainerHighest = p.panel,
         outline = if (p.isLight) Color(0xFF8E8E93) else Color(0xFF6E6E73),
         outlineVariant = if (p.isLight) Color(0xFFE5E5EA) else Color(0xFF2C2C2E),
+        inverseSurface = if (p.isLight) Color(0xFF2C2C2E) else Color(0xFF3A3A3C), inverseOnSurface = Color.White, inversePrimary = Gold,
         error = negativeOn(p.isLight),
         errorContainer = DangerFill, onErrorContainer = Color.White,
     )
@@ -321,8 +322,8 @@ fun BackRow(label: String, onBack: () -> Unit, modifier: Modifier = Modifier, ac
 
 /** An icon on its own that you can tap; [label] is what a screen reader says. */
 @Composable
-fun IconAction(@DrawableRes icon: Int, label: String, onClick: () -> Unit, tint: Color = MaterialTheme.colorScheme.onSurface) {
-    IconButton(onClick = onClick, modifier = Modifier.size(TapSize)) { BatIcon(icon, label, size = 22.dp, tint = tint) }
+fun IconAction(@DrawableRes icon: Int, label: String, onClick: () -> Unit, tint: Color = MaterialTheme.colorScheme.onSurface, enabled: Boolean = true) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(TapSize)) { BatIcon(icon, label, size = 22.dp, tint = if (enabled) tint else tint.copy(alpha = 0.38f)) }
 }
 
 /** A rounded panel that rows sit in. */

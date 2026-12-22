@@ -471,3 +471,28 @@ Nothing found.	Ничего не найдено.	कुछ नहीं मि�
 Balances under $1 are hidden.	Балансы меньше $1 скрыты.	$1 से कम के बैलेंस छिपे हैं।
 Copied	Скопировано	कॉपी हो गया
 Couldn't load	Не удалось загрузить	लोड नहीं हो सका
+Paste a wallet address	Вставьте адрес кошелька	वॉलेट का पता पेस्ट करें
+Name (optional)	Название (необязательно)	नाम (वैकल्पिक)
+Add a name to save this contact	Добавьте имя, чтобы сохранить контакт	संपर्क सहेजने के लिए नाम जोड़ें
+Saved as “%s” if you leave it empty	Если не заполнять, сохранится как «%s»	खाली छोड़ने पर “%s” नाम से सहेजा जाएगा
+%s wallet	Кошелёк %s	%s वॉलेट
+Edit contact	Изменить контакт	संपर्क बदलें
+Delete "%s"?	Удалить «%s»?	"%s" हटाएँ?
+Move out of folder	Убрать из папки	फ़ोल्डर से निकालें
+Paste the ID, or a link to the transaction	Вставьте ID или ссылку на транзакцию	ID या लेन-देन का लिंक पेस्ट करें
+This isn't a transaction ID	Это не ID транзакции	यह लेन-देन ID नहीं है
+Several addresses found. Paste only the one you'll send to.	Найдено несколько адресов. Вставьте только тот, на который отправляете.	कई पते मिले। केवल वही पेस्ट करें जिस पर भेजना है।
+Paste the address you were given	Вставьте адрес, который вам дали	आपको दिया गया पता पेस्ट करें
+Allow notifications for Batwallet here, then switch it on again.	Разрешите здесь уведомления для Batwallet, затем включите снова.	यहाँ Batwallet के लिए सूचनाएँ चालू करें, फिर इसे दोबारा चालू करें।
+Preparing…	Подготовка…	तैयार हो रहा है…
+Opening…	Открываем…	खुल रहा है…
+The passwords are different	Пароли не совпадают	पासवर्ड अलग हैं
+Select several	Выбрать несколько	कई चुनें
+Folder options	Действия с папкой	फ़ोल्डर के विकल्प
+Turn on payment alerts	Включить уведомления о платежах	भुगतान सूचनाएँ चालू करें
+Undo	Отменить	वापस लें
+Unarchived	Возвращено из архива	संग्रह से वापस
+Recent checks cleared	Недавние проверки очищены	हाल की जाँचें हटाई गईं
+Moved out of folder	Убрано из папки	फ़ोल्डर से निकाला गया
+Moved to %s	Перемещено в «%s»	%s में ले जाया गया
+Crypto	Крипто	क्रिप्टो

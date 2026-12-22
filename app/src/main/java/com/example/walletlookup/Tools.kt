@@ -128,8 +128,13 @@ fun TxCheckDialog(initial: String = "", onFound: (TxInfo) -> Unit, onDismiss: ()
 internal fun txHashIn(text: String): String? = text.split(Regex("[^A-Za-z0-9]+")).firstOrNull { looksLikeTxHash(it) }
 
 /** What was pasted as one address: found inside a whole message when it holds exactly one, else the text itself. */
-internal fun oneAddress(text: String): String =
-    extractAddresses(text).singleOrNull()?.let(::rawAddress) ?: if (detect(cleanAddress(text)) != null) cleanAddress(text) else text.trim().take(MAX_NOTE)
+internal fun oneAddress(text: String): String {
+    extractAddresses(text).singleOrNull()?.let { return rawAddress(it) }
+    // An address broken up by spaces is joined; ordinary words aren't ("not an address" would read as an EOS account).
+    val joined = cleanAddress(text)
+    val words = text.trim().any { it.isWhitespace() } && detect(joined).let { it == AddrType.EOS || it == AddrType.NEAR }
+    return if (detect(joined) != null && !words) joined else text.trim().take(MAX_NOTE)
+}
 
 /**
  * Before sending: paste the address you're about to pay and get a quick verdict — who it is (your wallet or contact,
@@ -140,14 +145,14 @@ fun SendCheckDialog(onOpen: (String) -> Unit, onDismiss: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     // The address you just copied, ready to check; anything else that was copied stays out.
-    var input by remember { mutableStateOf(clipboard.getText()?.text?.let(::oneAddress)?.takeIf { detect(cleanAddress(it)) != null }.orEmpty()) }
+    var input by remember { mutableStateOf(clipboard.getText()?.text?.let(::extractAddresses)?.singleOrNull()?.let(::rawAddress).orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     var lines by remember { mutableStateOf<List<Pair<Level, String>>?>(null) }
     // Part of the check couldn't run (each such line says why): offer Retry.
     var incomplete by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
     fun check() {
-        val a = cleanAddress(input)
+        val a = oneAddress(input)
         val type = detect(a)
         job?.cancel()
         busy = false
@@ -216,16 +221,16 @@ fun SendCheckDialog(onOpen: (String) -> Unit, onDismiss: () -> Unit) {
                 incomplete = true
             }
             // Only for the address still in the box: it may have been edited while this ran.
-            if (cleanAddress(input) != a) return@launch
+            if (oneAddress(input) != a) return@launch
             lines = out.distinctBy { it.second }
             busy = false
         }
     }
-    LaunchedEffect(Unit) { if (detect(cleanAddress(input)) != null) check() }
-    val valid = detect(cleanAddress(input)) != null
+    LaunchedEffect(Unit) { if (detect(oneAddress(input)) != null) check() }
+    val valid = detect(oneAddress(input)) != null
     val done = lines != null && valid
     BatSheet("Check before sending", onDismiss, typed = input.isNotEmpty() && lines == null,
-        primary = if (done) "Open" else "Check", onPrimary = { if (done) onOpen(cleanAddress(input)) else check() },
+        primary = if (done) "Open" else "Check", onPrimary = { if (done) onOpen(oneAddress(input)) else check() },
         enabled = !busy && input.isNotBlank(),
         secondary = if (done && incomplete) "Retry" else null, onSecondary = { if (!busy) check() },
     ) {

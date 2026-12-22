@@ -453,9 +453,10 @@ private fun App(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var tab by rememberSaveable { mutableIntStateOf(TAB_HOME) }
+    // Opens where you left it: Home, Wallets or Contacts.
+    var tab by rememberSaveable { mutableIntStateOf(if (store.lastPage == 0) TAB_HOME else TAB_WALLETS) }
     // Which of Wallets (0) / Contacts (1) the Wallets tab shows.
-    var walletsPage by rememberSaveable { mutableIntStateOf(0) }
+    var walletsPage by rememberSaveable { mutableIntStateOf(if (store.lastPage == 2) 1 else 0) }
     var address by rememberSaveable { mutableStateOf("") }
     var refresh by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(false) }
@@ -1018,6 +1019,36 @@ private fun App(
         fromWallets = false
         address = ""
     }
+    LaunchedEffect(tab, walletsPage, fromWallets) {
+        if (tab != TAB_SETTINGS) store.lastPage = if (tab == TAB_WALLETS || fromWallets) 1 + walletsPage else 0
+    }
+    // Home's "Add wallet" opens the form on the Wallets tab.
+    var addRequest by remember { mutableStateOf(false) }
+    val snack = remember { androidx.compose.material3.SnackbarHostState() }
+    /** Says what just happened, with Undo for a few seconds. */
+    fun undoable(what: String, undo: () -> Unit) {
+        snack.currentSnackbarData?.dismiss()
+        scope.launch {
+            if (snack.showSnackbar(what, tr("Undo"), duration = androidx.compose.material3.SnackbarDuration.Long) ==
+                androidx.compose.material3.SnackbarResult.ActionPerformed) undo()
+        }
+    }
+    fun pin(w: SavedAddress) = updateSaved(saved.map { if (it.address == w.address) it.copy(pinned = !it.pinned) else it })
+    fun archive(list: List<String>, archive: Boolean) {
+        val before = saved.filter { it.address in list }.associate { it.address to it.archived }
+        // Un-archived: what arrived while archived isn't a new payment.
+        if (!archive) store.clearSnapshots(list)
+        updateSaved(saved.map { if (it.address in list) it.copy(archived = archive) else it })
+        // Only what this changed goes back; anything else done since stays.
+        undoable(tr(if (archive) "Archived" else "Unarchived") + if (list.size > 1) " (${list.size})" else "") {
+            updateSaved(saved.map { w -> before[w.address]?.let { w.copy(archived = it) } ?: w })
+        }
+    }
+    fun delete(w: SavedAddress) {
+        updateSaved(saved.filter { it.address != w.address })
+        store.forget(w.address)
+        cache = cache - w.address
+    }
     BackHandler(enabled = tab != TAB_HOME) { tab = TAB_HOME }
     // On Home, Back first clears a checked address instead of closing the app.
     BackHandler(enabled = tab == TAB_HOME && address.isNotEmpty()) { closeDetail() }
@@ -1033,6 +1064,12 @@ private fun App(
     // Dialogs and full-screen pages opened from a tab take that tab's colour (a page in the pager sets its own).
     Box(Modifier.fillMaxSize()) {
     Scaffold(
+        snackbarHost = {
+            androidx.compose.material3.SnackbarHost(snack) {
+                androidx.compose.material3.Snackbar(it, shape = Radius.m, containerColor = MaterialTheme.colorScheme.inverseSurface,
+                    contentColor = MaterialTheme.colorScheme.inverseOnSurface, actionColor = MaterialTheme.colorScheme.inversePrimary)
+            }
+        },
         bottomBar = {
             // Plain bar, no tinted pill: only the chosen tab is gold.
             NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -1084,7 +1121,12 @@ private fun App(
                 0 -> HomeTab(
                     receivedToday = receivedToday,
                     alertsOn = alertsOn,
-                    onOpenMonths = { showMonths = true },
+                    onOpenMonths = {
+                        // Nothing was ever logged because alerts are off: straight to the switch.
+                        val logged = paymentTotals(store, 0, Long.MAX_VALUE)
+                        if (!store.alertsEnabled && logged.inCount + logged.outCount == 0) { settingsRequest = "alerts"; tab = TAB_SETTINGS }
+                        else showMonths = true
+                    },
                     onOpenUpdate = { SelfUpdate.openInSettings = true; tab = TAB_SETTINGS },
                     backupDue = backupDue,
                     onOpenBackup = { settingsRequest = "backup"; tab = TAB_SETTINGS },
@@ -1140,7 +1182,15 @@ private fun App(
                     },
                     onOpenTx = { net, t -> homeTx = net to t },
                     mayOpen = mayOpen,
-                    onClearRecent = { store.clearRecent(); recent = emptyList() },
+                    onAddWallet = { walletsPage = 0; tab = TAB_WALLETS; addRequest = true },
+                    onPin = ::pin,
+                    onArchive = { archive(listOf(it.address), !it.archived) },
+                    onDelete = { delete(it); closeDetail() },
+                    onClearRecent = {
+                        val before = recent
+                        store.clearRecent(); recent = emptyList()
+                        undoable(tr("Recent checks cleared")) { store.saveRecent(before); recent = before }
+                    },
                 )
                 1, 2 -> WalletsTab(
                     subPage = page - 1,
@@ -1157,6 +1207,8 @@ private fun App(
                     syncing = syncing,
                     failed = failed,
                     mayOpen = mayOpen,
+                    openAdd = addRequest && page == 1,
+                    onOpenAddHandled = { addRequest = false },
                     onRefreshAll = { syncAll() },
                     onPick = { address = it.address; trail = emptyList(); fromWallets = true; tab = TAB_HOME },
                     onHistory = { historyFor = it.address },
@@ -1166,7 +1218,7 @@ private fun App(
                     },
                     sort = walletSort,
                     onSort = { walletSort = it; store.walletSort = it },
-                    onPin = { item -> updateSaved(saved.map { if (it.address == item.address) it.copy(pinned = !it.pinned) else it }) },
+                    onPin = ::pin,
                     onSwap = { a, b ->
                         // Dragging a wallet past another swaps their places.
                         val m = saved.toMutableList()
@@ -1203,12 +1255,12 @@ private fun App(
                         walletSort = WalletSort.CUSTOM; store.walletSort = WalletSort.CUSTOM
                     },
                     onToggleHidden = toggleHidden,
-                    onArchive = { list, archive ->
-                        // Un-archived: what arrived while archived isn't a new payment.
-                        if (!archive) store.clearSnapshots(list)
-                        updateSaved(saved.map { if (it.address in list) it.copy(archived = archive) else it })
-                    },
+                    onArchive = ::archive,
                     onBulkFolder = { list, folder ->
+                        val before = saved.filter { it.address in list }.associate { it.address to it.group }
+                        undoable(if (folder.isEmpty()) tr("Moved out of folder") else tr("Moved to %s").replace("%s", folder)) {
+                            updateSaved(saved.map { w -> before[w.address]?.let { w.copy(group = it) } ?: w })
+                        }
                         updateSaved(saved.map { if (it.address in list && !it.contact) it.copy(group = folder) else it })
                     },
                     onBulkDelete = { list ->
@@ -1223,11 +1275,7 @@ private fun App(
                         groupOrder = groupOrder.map { if (it == old) new else it }.distinct(); store.groupOrder = groupOrder
                         store.collapsedGroups = store.collapsedGroups.map { if (it == old) new else it }.toSet()
                     },
-                    onDelete = { item ->
-                        updateSaved(saved - item)
-                        store.forget(item.address)
-                        cache = cache - item.address
-                    },
+                    onDelete = ::delete,
                 )
                 else -> SettingsTab(
                     themeMode, onThemeChange, lockAvailable, lockEnabled, onLockChange, store,
@@ -1346,7 +1394,7 @@ private fun App(
     // An update in progress (started in Settings) and, once after updating, what changed.
     // Dialogs are windows above the lock screen's, so none may open while locked; they show once it's unlocked.
     if (!locked) UpdateProgressDialog()
-    if (showMonths && !locked) MonthsDialog(store) { showMonths = false }
+    if (showMonths && !locked) MonthsDialog(store, onAlerts = { showMonths = false; settingsRequest = "alerts"; tab = TAB_SETTINGS }) { showMonths = false }
     var whatsNew by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         if (justUpdated(context, saved.isNotEmpty())) releaseNotes(BatApp.appVersion(context))?.let {

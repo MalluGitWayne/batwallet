@@ -346,6 +346,11 @@ class Store(context: Context) {
         }.getOrDefault(emptySet())
         set(v) = prefs.edit().putString("collapsed_groups", JSONArray(v.toList()).toString()).apply()
 
+    /** Where the app opens next time: 0 Home, 1 Wallets, 2 Contacts. */
+    var lastPage: Int
+        get() = prefs.getInt("last_page", 0).coerceIn(0, 2)
+        set(v) = prefs.edit().putInt("last_page", v).apply()
+
     var walletSort: WalletSort
         get() = runCatching { WalletSort.valueOf(prefs.getString("wallet_sort", WalletSort.CUSTOM.name)!!) }.getOrDefault(WalletSort.CUSTOM)
         set(v) = prefs.edit().putString("wallet_sort", v.name).apply()
@@ -374,7 +379,10 @@ class Store(context: Context) {
     }.getOrDefault(emptyList())
     /** Addresses checked on Home that aren't saved, newest first (last 5), with when they were checked. */
     fun addRecent(address: String) {
-        val list = (listOf(address to System.currentTimeMillis()) + loadRecentTimed().filter { it.first != address }).take(5)
+        saveRecent((listOf(address to System.currentTimeMillis()) + loadRecentTimed().filter { it.first != address }).take(5))
+    }
+
+    fun saveRecent(list: List<Pair<String, Long>>) {
         val arr = JSONArray()
         list.forEach { (a, t) -> arr.put(JSONObject().put("a", a).put("t", t)) }
         prefs.edit().putString("recent", arr.toString()).apply()

@@ -105,6 +105,9 @@ internal fun WalletsTab(
     onBulkDelete: (addresses: List<String>) -> Unit,
     /** False until the app was unlocked: a form reopened by Android mustn't open above the lock screen. */
     mayOpen: Boolean = true,
+    /** Home's "Add wallet" was tapped: open the form, then say so. */
+    openAdd: Boolean = false,
+    onOpenAddHandled: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -112,6 +115,7 @@ internal fun WalletsTab(
     var adding by rememberSaveable { mutableStateOf<String?>(null) }
     /** Opens the form with the address you just copied already in it. */
     fun add() { adding = addressToAdd(clipboard.getText()?.text.orEmpty(), saved) }
+    LaunchedEffect(openAdd) { if (openAdd) { add(); onOpenAddHandled() } }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<SavedAddress?>(null) }
     var collapsed by remember { mutableStateOf(collapsedInit) }
@@ -121,13 +125,15 @@ internal fun WalletsTab(
     var moreMenu by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var showArchived by remember { mutableStateOf(false) }
-    // Long-press → Select, then tap rows to pick several and move, archive or delete them together.
+    // "Select" in the … menu (or a row's), then tap rows to pick several and move, archive or delete them together.
     var selected by remember { mutableStateOf(setOf<String>()) }
     var movingSelected by remember { mutableStateOf(false) }
     var deletingSelected by remember { mutableStateOf(false) }
-    val selecting = selected.isNotEmpty()
+    var picking by remember { mutableStateOf(false) }
+    val selecting = picking || selected.isNotEmpty()
+    fun endSelection() { selected = emptySet(); picking = false }
     // Only while this page is on screen: a selection left on the page next to it mustn't swallow Back.
-    BackHandler(enabled = selecting && isCurrent) { selected = emptySet() }
+    BackHandler(enabled = selecting && isCurrent) { endSelection() }
     val mine = saved.filter { !it.contact && !it.archived }
     val groups = mine.map { it.group }.filter { it.isNotBlank() }.distinct().sorted()
     val archivedCount = saved.count { it.archived }
@@ -199,14 +205,14 @@ internal fun WalletsTab(
                 val picked = saved.filter { it.address in selected }
                 val allArchived = picked.isNotEmpty() && picked.all { it.archived }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 60.dp)) {
-                    IconAction(R.drawable.ic_x, "Cancel", { selected = emptySet() })
+                    IconAction(R.drawable.ic_x, "Cancel", ::endSelection)
                     Text("${selected.size} " + tr("selected"), style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.weight(1f).padding(start = Space.xs), translate = false)
-                    if (picked.none { it.contact }) IconAction(R.drawable.ic_folder_input, "Move to folder", { movingSelected = true })
+                    if (picked.none { it.contact }) IconAction(R.drawable.ic_folder_input, "Move to folder", { movingSelected = true }, enabled = picked.isNotEmpty())
                     IconAction(R.drawable.ic_archive, if (allArchived) "Unarchive" else "Archive", {
-                        onArchive(selected.toList(), !allArchived); selected = emptySet()
-                    })
-                    IconAction(R.drawable.ic_trash_2, "Delete", { deletingSelected = true }, tint = MaterialTheme.colorScheme.error)
+                        onArchive(selected.toList(), !allArchived); endSelection()
+                    }, enabled = picked.isNotEmpty())
+                    IconAction(R.drawable.ic_trash_2, "Delete", { deletingSelected = true }, tint = MaterialTheme.colorScheme.error, enabled = picked.isNotEmpty())
                 }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -226,6 +232,10 @@ internal fun WalletsTab(
                             MenuItem("Hide balances under $1", checked = hideSmall) { moreMenu = false; onHideSmall(!hideSmall) }
                             if (archivedCount > 0) MenuItem(tr("Show archived") + " ($archivedCount)", checked = showArchived) {
                                 moreMenu = false; showArchived = !showArchived
+                            }
+                            if (current.shown.isNotEmpty()) {
+                                HorizontalDivider(Modifier.padding(vertical = Space.xs))
+                                MenuItem("Select several", R.drawable.ic_square_check) { moreMenu = false; picking = true }
                             }
                         }
                     }
@@ -332,13 +342,13 @@ internal fun WalletsTab(
                                     Text(
                                         group.ifBlank { tr("Other") },
                                         translate = false,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        modifier = Modifier.weight(1f),
+                                        style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
                                     )
-                                    Text(if (wallets.isNotEmpty() && wallets.all { it.onExchange }) "Exchange" else hideable(money(usd(wallets.filter { !it.archived }))), style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     if (group.isNotBlank()) {
                                         Box {
+                                            // Next to the name, so the amounts stay in one line down the page.
+                                            if (!selecting) IconAction(R.drawable.ic_ellipsis, "Folder options", { folderMenu = true }, tint = Muted)
                                             BatMenu(folderMenu, { folderMenu = false }) {
                                                 MenuItem("Rename folder", R.drawable.ic_pencil) { folderMenu = false; renaming = group }
                                                 // Archive (or bring back) every wallet in this folder at once.
@@ -349,6 +359,9 @@ internal fun WalletsTab(
                                             }
                                         }
                                     }
+                                    Spacer(Modifier.weight(0.01f))
+                                    Text(if (wallets.isNotEmpty() && wallets.all { it.onExchange }) "Exchange" else hideable(money(usd(wallets.filter { !it.archived }))), style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -394,7 +407,7 @@ internal fun WalletsTab(
         var folder by remember { mutableStateOf("") }
         BatSheet("Move to folder", { movingSelected = false }, typed = folder.isNotBlank(),
             primary = if (folder.isBlank()) "Move out of folder" else "Move",
-            onPrimary = { onBulkFolder(selected.toList(), folder.trim()); selected = emptySet(); movingSelected = false },
+            onPrimary = { onBulkFolder(selected.toList(), folder.trim()); endSelection(); movingSelected = false },
         ) {
             OutlinedTextField(value = folder, onValueChange = { folder = it.take(MAX_FOLDER) }, singleLine = true, label = { Text("Folder name") },
                 keyboardOptions = NameKeys, modifier = Modifier.fillMaxWidth())
@@ -406,7 +419,7 @@ internal fun WalletsTab(
         }
     }
     if (deletingSelected) ConfirmDelete(tr("Delete") + " ${selected.size}?", "This only removes them from this app.", { deletingSelected = false }) {
-        onBulkDelete(selected.toList()); selected = emptySet(); deletingSelected = false
+        onBulkDelete(selected.toList()); endSelection(); deletingSelected = false
     }
 
     if (mayOpen) adding?.let { start ->

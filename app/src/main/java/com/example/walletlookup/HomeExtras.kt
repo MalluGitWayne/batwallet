@@ -99,7 +99,7 @@ fun RecentSection(recent: List<Pair<String, Long>>, onOpen: (String) -> Unit, on
 
 /** First-run hint when there's nothing saved or checked yet. */
 @Composable
-fun EmptyHint() {
+fun EmptyHint(onAdd: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = Space.l), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
         BatIcon(R.drawable.ic_wallet, size = 32.dp, tint = Muted)
         Spacer(Modifier.height(Space.m))
@@ -107,6 +107,8 @@ fun EmptyHint() {
             "Copy a wallet address and tap Paste & check, or scan its QR code. Save your own wallets to see them here.",
             style = MaterialTheme.typography.bodyMedium, color = Muted, textAlign = TextAlign.Center,
         )
+        Spacer(Modifier.height(Space.m))
+        SecondaryButton("Add wallet", onAdd)
     }
 }
 
