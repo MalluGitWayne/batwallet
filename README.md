@@ -83,8 +83,33 @@ Made by MalluWayne with Claude.
 
 1. Install the APK and open Batwallet.
 2. Copy a wallet address (or a whole message containing one) and tap **Paste & check**, or tap **Scan**.
-3. Tap **Save** on the result to add it to your wallets, or long-press **Paste & check** for recent checks, transaction lookup and address compare.
-4. Turn on **Settings → Notifications → Payment alerts** to hear about payments.
+3. Tap **Save** on the result to add it to your wallets. Or copy the address and tap **+** on the Wallets tab: it is filled in, and the name is optional.
+4. **⋯** next to Paste & check has recent checks, check before sending, transaction lookup and address compare.
+5. Turn on **Settings → Notifications → Payment alerts** to hear about payments.
+
+Pin, archive and delete are under **⋯** on a wallet's page. Folders have their own **⋯**, and **⋯** at the top of Wallets sorts
+or selects several. Archiving, moving to a folder and clearing recent checks can be undone for a few seconds.
+
+## Backup and restore
+
+- **Back up:** Settings → Backup → Export, choose a password (or leave it empty) and where to save the file. Keep a copy
+  somewhere other than the phone. Without the password a protected backup can't be opened by anyone.
+- **Restore:** install Batwallet, then Settings → Backup → Import and pick the file. It only adds what is missing: wallets you
+  already have stay as they are, so importing twice does no harm.
+- The app reminds you on Home when there's no backup, or when the last one is over 30 days old. Android's own phone backup
+  (if it's on) also includes your wallets.
+
+## Common problems
+
+| Problem | What to do |
+|---|---|
+| "Too many requests" or "check failed" | The free services limit how often you can ask. Wait a minute and tap Retry. A free TronGrid or Etherscan key (Settings) helps |
+| No payment alerts | Settings → Notifications: turn them on and allow notifications. If they come late, use Instant and allow Batwallet to run without battery limits |
+| "App not installed" on updating | The APK is signed with another key (e.g. a debug build). Export a backup, uninstall, install the new APK, import |
+| Forgot the backup password | That file can't be opened. Export a new backup from the phone that still has the wallets |
+| The app closed by itself | Settings → Report a problem has the last crash report; it holds no addresses |
+| The build stops at signing | Set the release key (see Build), or add `-PallowDebugSigning=true` for a test build |
+
 ## Download
 
 Get the APK from the [Releases](../../releases) page and install it on Android 9 or newer.
@@ -101,7 +126,10 @@ that, updates show up in the app again.
 There's no account and no server. Wallets and settings stay on the phone. The app only asks public
 blockchain services (and price feeds) about the addresses you look up.
 
-## Build
+## Run and build
+
+To try a change: open the folder in Android Studio and press Run, or `gradlew.bat installDebug` with a phone or emulator connected.
+Tests: `gradlew.bat testDebugUnitTest`.
 
 1. Install Android Studio (or the Android SDK) and JDK 21 (the code targets Java 17; any JDK 17 or newer builds it).
 2. Create `local.properties` in this folder with your SDK path, e.g.
@@ -115,6 +143,14 @@ blockchain services (and price feeds) about the addresses you look up.
    first, after exporting a backup).
    Never commit a signing key: `*.jks` / `*.keystore` are in `.gitignore`.
 
+## Release a new version
+
+1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`.
+2. `gradlew.bat testDebugUnitTest assembleRelease` (needs the release key; keep a copy of that key somewhere safe: without it
+   nobody can update the app they have installed).
+3. Merge to `main`, then create a GitHub release with the tag `vX.Y` and attach the APK as `Batwallet.apk`. The repository must
+   stay public: the app looks for updates there.
+
 `applicationId` is `com.malluwayne.batwallet`; the Kotlin package / namespace is still `com.example.walletlookup`.
 
 ## Source map (`app/src/main/java/com/example/walletlookup/`)
@@ -126,6 +162,7 @@ blockchain services (and price feeds) about the addresses you look up.
 | `HomeTab.kt` | Home: total, recent payments, the page of the address being looked at, monthly summary |
 | `WalletsTab.kt` | Saved wallets and contacts: folders, search, sorting, drag-to-reorder |
 | `SettingsTab.kt` | Settings and the rows it is made of (switch, radio, chips) |
+| `Sheets.kt` | The one form and choice window: a sheet from the bottom on phones, a dialog on tablets; delete question, keyboards, longest lengths |
 | `WalletDialogs.kt` | Save / edit a wallet, QR code, network picker |
 | `RecentPayments.kt` | Merging history and alerts into Home's list of recent payments |
 | `Totals.kt` | Sums that count each account and network once: totals and payment summaries |
@@ -136,7 +173,7 @@ blockchain services (and price feeds) about the addresses you look up.
 | `InsightsUi.kt` | History screen, transaction detail screen, safety card |
 | `HomeExtras.kt` | Home sections: recent transactions, activity, recently checked, other tokens |
 | `TxLookup.kt` | Find a transaction by its ID (EVM chains, Tron, Aptos, TON, Bitcoin, Litecoin, Solana) |
-| `Tools.kt` | Address chooser, Check transaction and Compare addresses dialogs |
+| `Tools.kt` | Address chooser, check before sending, check transaction, compare addresses |
 | `Alerts.kt` | Payment alerts: WorkManager (15 min), charging job (30 s), foreground `WatchService` (instant, 30 s), daily summary, big-payment and low-gas alerts |
 | `Store.kt` | SharedPreferences store: saved wallets (`SavedAddress`), caches, settings, backup export/import, name labels |
 | `BackupCrypto.kt` | Password-protected backups (PBKDF2 + AES-256-GCM) |

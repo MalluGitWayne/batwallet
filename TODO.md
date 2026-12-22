@@ -4,34 +4,48 @@ Problems found while making Batwallet easier and more reliable, most serious fir
 
 ## Problems
 
-- [ ] 1. A half-typed wallet, contact or note is lost when the phone switches to dark mode, changes language or text size, or when you tap beside the form
-- [ ] 2. With the app lock on, the result of a backup export or import is never seen: picking the file locks the app, and that closes the Backup sheet
-- [ ] 3. One damaged entry in the saved list would crash the app on every start, with no way back
-- [ ] 4. The keyboard may learn backup passwords and "correct" addresses and API keys
-- [ ] 5. A note on a transaction is lost when you go back without tapping "Save note"
-- [ ] 6. Turning on payment alerts after refusing notifications: the switch jumps back without a word
-- [ ] 7. "Check before sending" and "Compare" don't understand a whole pasted message; "Check transaction" doesn't understand an explorer link
-- [ ] 8. The widget keeps counting a wallet after it is deleted or archived, until the next refresh
-- [ ] 9. Very long names push everything else off the wallet's page
-- [ ] 10. Renaming a folder to one that exists leaves it twice in the saved folder order
-- [ ] 11. Editing a contact says "Edit wallet"
+- [x] 1. A half-typed wallet, contact or note is lost when the phone switches to dark mode, changes language or text size, or when you tap beside the form
+- [x] 2. With the app lock on, the result of a backup export or import is never seen: picking the file locks the app, and that closes the Backup sheet
+- [x] 3. One damaged entry in the saved list would crash the app on every start, with no way back
+- [x] 4. The keyboard may learn backup passwords and "correct" addresses and API keys
+- [x] 5. A note on a transaction is lost when you go back without tapping "Save note"
+- [x] 6. Turning on payment alerts after refusing notifications: the switch jumps back without a word
+- [x] 7. "Check before sending" and "Compare" don't understand a whole pasted message; "Check transaction" doesn't understand an explorer link
+- [x] 8. The widget keeps counting a wallet after it is deleted or archived, until the next refresh
+- [x] 9. Very long names push everything else off the wallet's page
+- [x] 10. Renaming a folder to one that exists leaves it twice in the saved folder order
+- [x] 11. Editing a contact says "Edit wallet"
+- [x] 12. A backup export could end up as an empty file: the app could slide to another tab behind the open sheet, and nothing was left to write it (found while testing; belongs at the top)
+- [x] 13. After an error message in "Check before sending", a tap beside the form threw away what you typed
+- [x] 14. Clearing an API key didn't ask first
 
 ## Easier to use
 
-- [ ] Add a wallet: the copied address is filled in, the name is optional
-- [ ] Pasting an address you already saved opens it without asking for the network
-- [ ] Forms and choices open as bottom sheets on phones (dialogs on tablets), with the main button within reach
-- [ ] Archive, pin and delete have a visible button (they were only behind a long press); so do folder options and selecting several
-- [ ] Undo after archiving, moving to a folder and clearing recent checks
-- [ ] Save says what is missing instead of only being grey
-- [ ] Paste & check says so when nothing usable was copied
-- [ ] "Needs payment alerts" leads to the switch
-- [ ] Empty Home has an "Add wallet" button
-- [ ] The app reopens on Home, Wallets or Contacts, wherever you left it
+- [x] Add a wallet: the copied address is filled in, the name is optional
+- [x] Pasting an address you already saved opens it without asking for the network
+- [x] Forms and choices open as bottom sheets on phones (dialogs on tablets), with the main button within reach
+- [x] Archive, pin and delete have a visible button (they were only behind a long press); so do folder options and selecting several
+- [x] Undo after archiving, moving to a folder and clearing recent checks
+- [x] Save says what is missing instead of only being grey
+- [x] Paste & check says so when nothing usable was copied
+- [x] "Needs payment alerts" leads to the switch
+- [x] Empty Home has an "Add wallet" button
+- [x] The app reopens on Home, Wallets or Contacts, wherever you left it
+
+## Still open
+
+- Tron checks often say "Too many requests" without a free TronGrid key: a limit of the service, not of the app
+- Payment alerts, the camera scanner and fingerprint unlock were not tried on a real phone this time, only on an emulator
 
 ## Needs your decision (skipped)
 
+- "Which network?" for a new 0x address: always checking all networks would save a tap, but takes longer and shows more
+- First-run tips: keep them, or drop them now that the empty screens explain themselves
+
 ## Ideas (not done)
+
+- "Move up / down" in a wallet's menu, as a visible alternative to dragging
+- Remind about a backup right after the first wallet is saved
 
 ## Feature checklist
 
