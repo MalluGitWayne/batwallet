@@ -54,6 +54,8 @@ internal class Part(
     val grows: Boolean = false,
     val note: String? = null,
     val supported: Boolean = true,
+    /** It asked for all of the network's stablecoins at once (a node's event logs), not only one. */
+    val everyToken: Boolean = false,
 )
 
 /**
@@ -449,7 +451,7 @@ private suspend fun historyRaw(raw: String, networks0: Set<String>?): List<Histo
                         // BSC: USDT and USDC from Binplorer (seconds); the event-log scan only when it can't answer.
                         val quick = if (c.name == "BSC") runCatching { bscStableTransfers(a) }.getOrNull() else null
                         val stable: List<Part> = when {
-                            quick == null -> listOf(evmHistory(c, a))
+                            quick == null -> stableHistory(c, a)
                             // Binplorer only has the wallet's latest 100 token transfers (spam counted). Asked for
                             // more (Load more, which starts at 75): the log scan reaches further back, minus what's
                             // already listed. Not for the alerts' own look back (up to 50): that scan is far too
@@ -498,6 +500,25 @@ fun friendlyError(e: Exception): String {
         m.contains("Rate limited") || m.contains("HTTP 429") -> "Too many requests. Try again in a minute."
         m.contains("HTTP") -> "This network's history service isn't available right now."
         else -> "Couldn't load right now."
+    }
+}
+
+/** USDT and USDC transfers on one network, whichever source answers. The main token must; the other may be missing (it says so). */
+private fun stableHistory(c: EvmHist, a: String): List<Part> {
+    val main = evmHistory(c, a)
+    if (main.everyToken) return listOf(main)
+    // These sources list one token per request: the network's other stablecoin (USDC, mostly) is asked for too.
+    val others = EVM_CHAINS.firstOrNull { it.name == c.name }?.tokens.orEmpty().filterNot { it.contract.equals(c.token, ignoreCase = true) }
+    return listOf(main) + others.map { t ->
+        val symbol = t.symbol.substringBefore(" (")
+        try {
+            val p = evmHistory(c.copy(token = t.contract, decimals = t.decimals, symbol = symbol), a)
+            // A log scan answered this time: it lists every stablecoin, and the main token is there already.
+            if (p.everyToken) Part(p.items.filter { it.symbol == symbol }, p.bounded, p.reach, p.grows, p.note) else p
+        } catch (e: Exception) {
+            // What was found still shows, and says what is missing.
+            Part(emptyList(), note = tr("%s payments couldn't be loaded.").replace("%s", symbol))
+        }
     }
 }
 
@@ -782,7 +803,7 @@ private fun logHistory(c: EvmHist, a: String): Part {
     val moreFound = logs.size > historyLimit
     val reach = if (moreFound) items.map { it.time }.filter { it > 0 }.minOrNull() ?: 0L else (since ?: 0L) * 1000
     return Part(
-        items, bounded = !reachedStart || moreFound, reach = reach, grows = true,
+        items, bounded = !reachedStart || moreFound, reach = reach, grows = true, everyToken = true,
         note = if (reachedStart || since == null) null
         else tr("Checked back to") + " ${date(since)}. " + tr("Load more looks further back."),
     )
@@ -1298,7 +1319,8 @@ internal fun tronHex(address: String): String {
  * once while the fresh one loads.
  */
 object HistoryCache {
-    private val memory = HashMap<String, List<History>>()
+    // Used by the screen and by background work at the same time.
+    private val memory = java.util.concurrent.ConcurrentHashMap<String, List<History>>()
     private fun key(address: String) = "histcache:" + address.lowercase()
 
     fun load(address: String): List<History>? = memory[address.lowercase()] ?: runCatching {
@@ -1321,6 +1343,7 @@ object HistoryCache {
         }.also { memory[address.lowercase()] = it }
     }.getOrNull()
 
+    @Synchronized
     fun save(address: String, list: List<History>) {
         // A network that failed this time keeps what was saved for it before, instead of being dropped.
         val before = load(address).orEmpty()

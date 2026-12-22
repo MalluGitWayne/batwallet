@@ -393,31 +393,35 @@ internal data class EvmChain(
     val explorer: String, val tokens: List<Token>,
 )
 
+/**
+ * Each network with at least two free nodes, asked in turn: one that is down, or refuses a question (publicnode
+ * won't say "no such transaction" on BSC, Polygon and Base), doesn't take the network with it.
+ */
 internal val EVM_CHAINS = listOf(
-    EvmChain("Ethereum", listOf("https://ethereum-rpc.publicnode.com"), "ETH", "ethereum", "https://etherscan.io/address/", listOf(
+    EvmChain("Ethereum", listOf("https://ethereum-rpc.publicnode.com", "https://rpc.mevblocker.io"), "ETH", "ethereum", "https://etherscan.io/address/", listOf(
         Token("USDT (ERC20)", "0xdAC17F958D2ee523a2206206994597C13D831ec7", 6),
         Token("USDC (ERC20)", "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", 6),
     )),
-    EvmChain("BSC", listOf("https://bsc-rpc.publicnode.com"), "BNB", "binancecoin", "https://bscscan.com/address/", listOf(
+    EvmChain("BSC", listOf("https://bsc-rpc.publicnode.com", "https://bsc-dataseed.bnbchain.org"), "BNB", "binancecoin", "https://bscscan.com/address/", listOf(
         Token("USDT (BEP20)", "0x55d398326f99059fF775485246999027B3197955", 18),
         Token("USDC (BEP20)", "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d", 18),
     )),
-    EvmChain("Polygon", listOf("https://polygon-bor-rpc.publicnode.com"), "POL", "polygon-ecosystem-token", "https://polygonscan.com/address/", listOf(
+    EvmChain("Polygon", listOf("https://polygon-bor-rpc.publicnode.com", "https://1rpc.io/matic", "https://polygon.drpc.org"), "POL", "polygon-ecosystem-token", "https://polygonscan.com/address/", listOf(
         Token("USDT (Polygon)", "0xc2132D05D31c914a87C6611C10748AEb04B58e8F", 6),
         Token("USDC (Polygon)", "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359", 6),
     )),
-    EvmChain("Arbitrum", listOf("https://arbitrum-one-rpc.publicnode.com"), "ETH", "ethereum", "https://arbiscan.io/address/", listOf(
+    EvmChain("Arbitrum", listOf("https://arbitrum-one-rpc.publicnode.com", "https://arb1.arbitrum.io/rpc"), "ETH", "ethereum", "https://arbiscan.io/address/", listOf(
         Token("USDT (Arbitrum)", "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9", 6),
         Token("USDC (Arbitrum)", "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", 6),
     )),
-    EvmChain("Optimism", listOf("https://optimism-rpc.publicnode.com"), "ETH", "ethereum", "https://optimistic.etherscan.io/address/", listOf(
+    EvmChain("Optimism", listOf("https://optimism-rpc.publicnode.com", "https://mainnet.optimism.io"), "ETH", "ethereum", "https://optimistic.etherscan.io/address/", listOf(
         Token("USDT (Optimism)", "0x94b008aA00579c1307B0EF2c499aD98a8ce58e58", 6),
         Token("USDC (Optimism)", "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85", 6),
     )),
-    EvmChain("Base", listOf("https://base-rpc.publicnode.com"), "ETH", "ethereum", "https://basescan.org/address/", listOf(
+    EvmChain("Base", listOf("https://base-rpc.publicnode.com", "https://mainnet.base.org"), "ETH", "ethereum", "https://basescan.org/address/", listOf(
         Token("USDC (Base)", "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", 6),
     )),
-    EvmChain("Avalanche", listOf("https://avalanche-c-chain-rpc.publicnode.com"), "AVAX", "avalanche-2", "https://snowtrace.io/address/", listOf(
+    EvmChain("Avalanche", listOf("https://avalanche-c-chain-rpc.publicnode.com", "https://api.avax.network/ext/bc/C/rpc"), "AVAX", "avalanche-2", "https://snowtrace.io/address/", listOf(
         Token("USDT (Avalanche)", "0x9702230A8Ea53601f5cD2dc00fDBc13d4dF4A8c7", 6),
         Token("USDC (Avalanche)", "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E", 6),
     )),
