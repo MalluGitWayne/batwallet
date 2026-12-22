@@ -35,7 +35,7 @@ Problems found while making Batwallet easier and more reliable, most serious fir
 ## Still open
 
 - Tron checks often say "Too many requests" without a free TronGrid key: a limit of the service, not of the app
-- Payment alerts, the camera scanner and fingerprint unlock were not tried on a real phone this time, only on an emulator
+- Not tried this time: receiving a real payment alert, the daily summary, the camera scanner, the home-screen widget, the CSV exports, dragging to reorder and updating in the app. Nothing was tried on a real phone, only on an emulator (unlocking with a PIN, not a fingerprint)
 
 ## Needs your decision (skipped)
 
