@@ -460,7 +460,7 @@ internal fun SettingsTab(
         clearKey?.takeIf { !locked }?.let { clear ->
             ConfirmDelete(tr("Clear the API key?"), "You'll have to paste it again to use it.", { clearKey = null }, "Clear") { clear(); clearKey = null }
         }
-        if (askExport) {
+        if (askExport && !locked) {
             var pw by remember { mutableStateOf("") }
             var pw2 by remember { mutableStateOf("") }
             var busy by remember { mutableStateOf(false) }

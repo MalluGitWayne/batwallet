@@ -19,6 +19,7 @@ import androidx.biometric.BiometricPrompt
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
@@ -58,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -1116,7 +1118,10 @@ private fun App(
             userScrollEnabled = address.isEmpty(),
             beyondViewportPageCount = 1,
         ) { page ->
-        Column(Modifier.fillMaxSize()) {
+        // Only the page on screen takes the typing focus. The pager follows the focus, so with a sheet open it could slide
+        // to another tab behind it, and an export then had nobody left to write the file.
+        val onScreen = page == pager.targetPage
+        Column(Modifier.fillMaxSize().focusProperties { onEnter = { if (!onScreen) cancelFocusChange() } }.focusGroup()) {
             when (page) {
                 0 -> HomeTab(
                     receivedToday = receivedToday,
