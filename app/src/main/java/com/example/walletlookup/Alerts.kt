@@ -84,6 +84,8 @@ object Alerts {
     private const val FILL_BUDGET_MS = 15_000L
     /** Time for each lookup on an alert's own path (balances, the transfers behind it): it alerts without them. */
     private const val STEP_BUDGET_MS = 12_000L
+    /** Time for one wallet's balances in a check. A slow node then counts as not answering, and the next wallet gets its turn. */
+    private const val WALLET_BUDGET_MS = 12_000L
     /** Time to trace one coin transfer through recent blocks (about 20 requests in a row). */
     private const val COIN_TRACE_BUDGET_MS = 10_000L
     /** Less time than this left: a wallet's search for missing details doesn't start (it'd only use up its turn). */
@@ -364,6 +366,22 @@ object Alerts {
     /** Payments to one wallet within 2 minutes: when the first came, the last 5 lines, how many, and whether one was big. */
     private class Burst(val start: Long, val lines: List<Pair<String, String>>, val count: Int, val big: Boolean)
     private val burst = java.util.concurrent.ConcurrentHashMap<String, Burst>()
+    /** Networks that haven't answered since a wallet's first check, and when that check was: still without starting balances. */
+    private val missing = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Set<String>>>()
+    /** Balance changes just notified about, by account: the wallet and when (see [alreadyNotified]). */
+    private val notified = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
+
+    /**
+     * Another of your wallets for the same address (one for all networks, one for BSC, say) just notified about every
+     * one of these [changes]: the same payment needs no second notification. Notes them down when not.
+     */
+    private fun alreadyNotified(w: SavedAddress, changes: List<Pair<String, BigDecimal>>, now: Long): Boolean {
+        notified.entries.removeIf { now - it.value.second > 20 * 60_000L }
+        val keys = changes.map { (key, diff) -> accountKey(w.address) + "|" + key + "|" + diff.stripTrailingZeros().toPlainString() }
+        if (keys.all { k -> notified[k]?.let { it.first != w.address } == true }) return true
+        keys.forEach { notified[it] = w.address to now }
+        return false
+    }
     private val searchedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /**
@@ -524,25 +542,39 @@ object Alerts {
         for (w in wallets) {
             val used = if (full) null else store.loadCache(w.address)?.results
                 ?.filter { it.active && it.error == null }?.map { it.network }?.toSet()?.ifEmpty { null }
-            val old = store.loadSnapshot(w.address)
+            val saved = store.loadSnapshot(w.address)
+            val waiting = missing[w.address]
             // When those balances were last looked at: a change is everything since then (see pickTransfers). That is
             // the last check that found them unchanged, or the last change; a quiet wallet's last change can be days
             // back, and transfers from then are not new.
             val since = maxOf(store.snapshotTime(w.address), checkedPrefs.getLong("checked:" + w.address, 0L))
-            val fresh = try {
+            val read = try {
                 // The starting balances cover every network: one missing there would later be taken in silently as
                 // "seen for the first time", and a payment on it never alerted.
-                snapshot(w.address, if (old == null) null else used)
+                // Ones that didn't answer then are asked every time until they do.
+                withRequestBudget(WALLET_BUDGET_MS) {
+                    snapshot(w.address, if (saved == null) null else used?.plus(waiting?.second.orEmpty()))
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 continue
             }
-            if (fresh.isEmpty()) continue
-            if (old == null) {
-                // First check: just remember the starting balances.
+            val fresh = read?.balances.orEmpty()
+            if (read == null || fresh.isEmpty()) continue
+            if (saved == null) {
+                // First check: just remember the starting balances, and which networks still owe theirs.
                 if (stillSaved(store, w.address)) store.saveSnapshot(w.address, fresh)
+                if (read.failed.isEmpty()) missing.remove(w.address) else missing[w.address] = runAt to read.failed
                 continue
+            }
+            // A network that answers for the first time only now: what the app itself read there since the first check
+            // is its starting balance, so a payment that came in between is noticed.
+            val old = if (waiting == null) saved else startingBalances(saved, fresh, waiting.second,
+                store.loadCache(w.address)?.takeIf { it.time >= waiting.first - 60_000L }?.results.orEmpty())
+            if (waiting != null) {
+                val left = waiting.second.filter { n -> fresh.keys.none { it.substringAfter("|") == n } }.toSet()
+                if (left.isEmpty()) missing.remove(w.address) else missing[w.address] = waiting.first to left
             }
             // Keep old values for networks that failed this time, so they don't look like changes later.
             val next = old + fresh
@@ -554,7 +586,7 @@ object Alerts {
             }
             if (changes.isEmpty()) {
                 // Nothing moved; a network seen for the first time joins the starting balances.
-                if (next != old && stillSaved(store, w.address)) store.saveSnapshot(w.address, next)
+                if (next != saved && stillSaved(store, w.address)) store.saveSnapshot(w.address, next)
                 // Every network it uses answered and matched: nothing moved up to now.
                 if (fresh.keys.containsAll(old.keys)) checkedNow += w.address
                 continue
@@ -701,6 +733,7 @@ object Alerts {
                     if (worth.isEmpty() || w.muted || payments.isEmpty()) return@withContext
                     // You're looking at the app: the payment is already on Home (logged above), no notification.
                     if (appOnScreen) return@withContext
+                    if (alreadyNotified(w, shown, System.currentTimeMillis())) return@withContext
                     // "Hide balances" keeps the wallet's total off the lock screen too.
                     val balance = if (store.hideBalances) null
                         else store.loadCache(w.address)?.totals?.usd?.let { tr("Balance") + " " + money(it) }
@@ -763,6 +796,15 @@ object Alerts {
         }
     }
 }
+
+/**
+ * [saved] plus the starting balances of networks that hadn't answered yet ([waiting]) and do now ([fresh]), as the app
+ * last read them ([cached]). Without a reading they stay out, and today's balance becomes the start.
+ */
+internal fun startingBalances(
+    saved: Map<String, BigDecimal>, fresh: Map<String, BigDecimal>, waiting: Set<String>, cached: List<ChainResult>,
+): Map<String, BigDecimal> =
+    saved + balancesOf(cached).filterKeys { it !in saved && it in fresh && it.substringAfter("|") in waiting }
 
 /** Stablecoins the alerts count at face value; everything else is a coin (BNB, ETH, TRX…). */
 private val ALERT_STABLES = setOf("USDT", "USDC")
@@ -976,7 +1018,10 @@ class BootReceiver : BroadcastReceiver() {
     }
 }
 
-/** Once a day: "Total ₹X · +1.2% today" from the balances the app already keeps. */
+/** Time for one wallet's balances before the daily summary. */
+private const val REFRESH_BUDGET_MS = 15_000L
+
+/** Once a day: "Total ₹X · +1.2% today", with balances read just before. */
 class DailySummaryWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val store = Store(applicationContext)
@@ -994,13 +1039,29 @@ class DailySummaryWorker(context: Context, params: WorkerParameters) : Coroutine
         etherscanKey = store.etherscanKey // also when only the background runs (after a reboot)
         tronGridKey = store.tronKey
         val mine = store.loadAddresses().filter { !it.contact && !it.archived && !it.onExchange }
+        // Today's balances, not the ones from when the app was last open. A wallet that doesn't answer keeps its last.
+        var stale = 0
+        for (w in mine) {
+            val type = lookupType(w.address) ?: continue
+            val fresh = try {
+                withRequestBudget(REFRESH_BUDGET_MS) { lookup(w.address, type) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (fresh != null && fresh.none { it.error != null } && store.loadAddresses().any { it.address == w.address })
+                store.saveCache(w.address, Cached(fresh, System.currentTimeMillis()))
+            else stale++
+        }
         val results = distinctResults(mine, store::loadCache)
         if (results.isEmpty()) return Result.success()
         val total = worthOf(results).usd
         val change = runCatching { dayChange(results) }.getOrNull()
         // Yesterday's payments (from midnight to midnight): what came in and went out, and how many.
-        val today = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val day = paymentTotals(store, today - 86_400_000L, today)
+        val today = java.time.LocalDate.now()
+        fun midnight(d: java.time.LocalDate) = d.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val day = paymentTotals(store, midnight(today.minusDays(1)), midnight(today))
         val text = buildString {
             append(tr("Total")).append(" ").append(if (store.hideBalances) "••••" else money(total))
             if (change != null) {
@@ -1013,9 +1074,11 @@ class DailySummaryWorker(context: Context, params: WorkerParameters) : Coroutine
                 if (day.inCount > 0) append("+").append(money(day.inUsd)).append(" ").append(tr("in")).append(" (").append(day.inCount).append(")")
                 if (day.inCount > 0 && day.outCount > 0) append(" · ")
                 if (day.outCount > 0) append("−").append(money(day.outUsd)).append(" ").append(tr("out")).append(" (").append(day.outCount).append(")")
-            } else if (day.inCount + day.outCount == 0) {
+            } else if (day.inCount + day.outCount == 0 && store.alertsEnabled) {
+                // Only payment alerts log payments: with them off, "none" isn't known.
                 append("\n").append(tr("No payments yesterday"))
             }
+            if (stale > 0) append("\n").append(tr("Some balances couldn't be refreshed."))
         }
         Alerts.notify(applicationContext, 9_000_001, tr("Your daily summary"), text, Alerts.SUMMARY_CHANNEL)
         return Result.success()

@@ -2902,6 +2902,14 @@ private fun SettingsTab(
         setAlerts(granted)
     }
 
+    fun setDaily(on: Boolean) { daily = on; store.dailySummary = on; runCatching { Alerts.apply(context) } }
+    val askForSummary = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        setDaily(granted)
+        // Refused for good, Android shows no question at all: say why nothing happened.
+        if (!granted) android.widget.Toast.makeText(context, tr("Allow notifications for Batwallet in the phone's settings first."),
+            android.widget.Toast.LENGTH_LONG).show()
+    }
+
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     // A section's sheet is a window: one restored while the app is locked would sit above the lock screen.
     LaunchedEffect(locked) { if (locked) open = null }
@@ -3016,7 +3024,9 @@ private fun SettingsTab(
                 }
             }
             SwitchRow("Daily summary", "9 AM", daily) { on ->
-                daily = on; store.dailySummary = on; runCatching { Alerts.apply(context) }
+                // It is a notification too: ask for the permission instead of switching on something that can't show.
+                if (on && !Alerts.canNotify(context)) askForSummary.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                else setDaily(on)
             }
         }
         SettingGroup(

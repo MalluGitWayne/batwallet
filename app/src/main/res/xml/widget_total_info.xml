@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Updated by the app itself when balances or payments change (no timer): updatePeriodMillis 0. -->
+<!-- Updated by the app itself when balances or payments change and just after midnight: updatePeriodMillis 0. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_description"
     android:initialLayout="@layout/widget_total"

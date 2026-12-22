@@ -76,12 +76,20 @@ data class ChainResult(
  * Every balance an address holds, keyed "SYMBOL|Network" (e.g. "USDT|Aptos", "USDC|Solana", "APT|Aptos").
  * Networks that failed to load are left out so they are never mistaken for a change.
  */
-suspend fun snapshot(address: String, networks: Set<String>? = null): Map<String, BigDecimal> {
-    val type = detect(address) ?: return emptyMap()
-    return lookup(address, type, withPrices = false, networks = networks).filter { it.error == null && it.nativeSym.isNotEmpty() }.flatMap { r ->
+suspend fun snapshot(address: String, networks: Set<String>? = null): Snapshot {
+    val type = detect(address) ?: return Snapshot(emptyMap(), emptySet())
+    val results = lookup(address, type, withPrices = false, networks = networks)
+    return Snapshot(balancesOf(results), results.filter { it.error != null }.map { it.network }.toSet())
+}
+
+/** An address's balances ([balancesOf]), and the networks that didn't answer. */
+data class Snapshot(val balances: Map<String, BigDecimal>, val failed: Set<String>)
+
+/** [results] as "SYMBOL|Network" to amount, without the networks that failed. */
+internal fun balancesOf(results: List<ChainResult>): Map<String, BigDecimal> =
+    results.filter { it.error == null && it.nativeSym.isNotEmpty() }.flatMap { r ->
         listOf("USDT|${r.network}" to r.usdt, "USDC|${r.network}" to r.usdc, "${r.nativeSym}|${r.network}" to r.native)
     }.toMap()
-}
 
 data class WalletTotals(val usdt: BigDecimal, val usd: BigDecimal?)
 
