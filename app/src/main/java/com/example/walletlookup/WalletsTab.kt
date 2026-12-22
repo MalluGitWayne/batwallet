@@ -520,16 +520,12 @@ private fun WalletRow(
             )
         }
         Spacer(Modifier.width(Space.s))
-        // Value on top, the USDT it holds underneath (like a token row in Trust Wallet). Contacts show theirs too.
+        // What it holds in total; the wallet page breaks it down by coin. Contacts show theirs too.
         when {
             // An exchange's coins aren't yours: no balance here (the wallet page can still show it).
             item.onExchange -> Text("Exchange", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            cached != null -> Column(horizontalAlignment = Alignment.End) {
-                Text(hideable(money(cached.totals.usd)), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                Text(hideable(fmt2(cached.totals.usdt)) + " USDT", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            cached != null -> Text(hideable(money(cached.totals.usd)), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
             syncing -> BatSpinner(size = 16.dp)
             failed -> BatIcon(R.drawable.ic_triangle_alert, "Couldn't load", tint = Caution)
             else -> Text("—", color = MaterialTheme.colorScheme.onSurfaceVariant)
