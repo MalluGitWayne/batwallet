@@ -163,6 +163,8 @@ fun SendCheckDialog(onOpen: (String) -> Unit, onDismiss: () -> Unit) {
         busy = false
         incomplete = false
         if (type == null) { lines = listOf(Level.BAD to tr("Not a supported address")); return }
+        // Its checksum doesn't match: nothing else matters, money sent there is lost.
+        if (mistyped(a)) { lines = listOf(Level.BAD to tr("This address has a typo") + " · " + tr("don't send"), Level.INFO to tr(TYPO_HELP)); return }
         busy = true
         lines = null
         job = scope.launch {
@@ -272,6 +274,9 @@ fun SendCheckDialog(onOpen: (String) -> Unit, onDismiss: () -> Unit) {
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
 }
+
+/** What to do about a [mistyped] address. */
+internal const val TYPO_HELP = "Its built-in check doesn't match, so a character is wrong or missing. Copy it again from where you got it."
 
 /** Two addresses side by side; every character that differs is marked, so a swapped or poisoned address stands out. */
 @Composable

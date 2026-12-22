@@ -99,6 +99,16 @@ fun totalsOf(results: List<ChainResult>): WalletTotals = WalletTotals(
 
 // ===================== Address detection =====================
 
+/** EIP-155 numbers of the networks the app knows, as payment links name them (ethereum:0x…@56). */
+private val CHAIN_IDS = mapOf(
+    "1" to "Ethereum", "56" to "BSC", "137" to "Polygon", "42161" to "Arbitrum", "10" to "Optimism", "8453" to "Base",
+    "43114" to "Avalanche", "42220" to "Celo", "146" to "Sonic", "61" to "Ethereum Classic",
+)
+private val LINK_CHAIN = Regex("0x[0-9a-fA-F]{40}@(\\d+)")
+
+/** The chain number in a payment link, or null when it names none. */
+private fun linkChainId(raw: String): String? = LINK_CHAIN.find(raw)?.groupValues?.get(1)
+
 private const val B58 = "[1-9A-HJ-NP-Za-km-z]"
 
 /**
@@ -1381,6 +1391,9 @@ fun extractAddresses(text: String): List<String> {
         if (skip.any { (a, t) -> t != type && token.contains(a, ignoreCase = true) }) return@mapNotNull null
         token to type
     }
+    // The network a payment link names itself (@56) goes before what the words around it say ("ethereum:" is only the
+    // link's scheme). A number of a network the app doesn't know leaves the choice to you.
+    val linked = text.split(WORD_BREAK).mapNotNull { w -> linkChainId(w)?.let { rawAddress(cleanAddress(w)).lowercase() to CHAIN_IDS[it] } }.toMap()
     val firstPass = scan(text)
     // Addresses are sometimes split over two lines (in photos and narrow chats): try the text joined up too. Joining
     // also glues a whole address to the next line's first word ("T…HHL" + "thanks" reads like a Solana address), so
@@ -1390,8 +1403,10 @@ fun extractAddresses(text: String): List<String> {
     val joined = scan(text.replace(LINE_BREAK, ""), skip = firstPass)
     val found = LinkedHashSet<String>()
     for ((token, type) in firstPass + joined) {
-        found += if (type == AddrType.EVM && hint != null) withNet(token, hint) else token
+        found += if (type == AddrType.EVM) withNet(token, if (token.lowercase() in linked) linked[token.lowercase()] else hint) else token
     }
+    // Half of a split address, or one glued to the next word: its checksum is wrong and the whole one is here too.
+    found.removeAll(found.filter { a -> mistyped(a) && found.any { b -> b != a && !mistyped(b) && (a.contains(b) || b.contains(a)) } }.toSet())
     // Same address with and without a network: keep the one with the network.
     return found.filter { a -> netOf(a) != null || found.none { it != a && rawAddress(it).equals(a, true) } }.distinct()
 }

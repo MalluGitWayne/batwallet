@@ -19,8 +19,7 @@ fun accountKey(address: String): String {
 /** "0:ab12…" for any TON spelling (user-friendly forms are base64 of flags, workchain, hash, checksum). */
 private fun tonRawKey(a: String): String? {
     if (a.contains(':')) return a.lowercase()
-    val b = runCatching { java.util.Base64.getUrlDecoder().decode(a.replace('+', '-').replace('/', '_')) }.getOrNull() ?: return null
-    if (b.size != 36) return null
+    val b = tonBytes(a) ?: return null
     return b[1].toInt().toString() + ":" + b.copyOfRange(2, 34).joinToString("") { "%02x".format(it.toInt() and 0xff) }
 }
 

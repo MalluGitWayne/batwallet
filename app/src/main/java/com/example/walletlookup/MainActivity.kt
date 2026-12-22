@@ -1019,13 +1019,14 @@ private fun App(
         val round = refresh
         message = null
         lookedUp = null
-        val t = detect(a) ?: run {
+        val t = lookupType(a) ?: run {
             results = emptyList()
             resultsFor = a
             // No lookup for this one: the previous address's (cancelled, still finishing) is no longer the latest.
             lookupRuns.incrementAndGet()
             loading = false
-            if (a.isNotBlank()) message = "Not a supported address. Check that it was copied completely."
+            // A mistyped one says so on its own card.
+            if (a.isNotBlank() && !mistyped(a)) message = "Not a supported address. Check that it was copied completely."
             return@LaunchedEffect
         }
         val cached = cache[a]
@@ -1065,7 +1066,7 @@ private fun App(
         val a = address
         if (tokensFor != a) { tokens = null; tokensFor = null }
         // Fetched again after every balance load (pull-down, Retry), not only the first time.
-        if (loading || lookedUp?.first != a || resultsFor != a || results.isEmpty() || detect(a) == null) {
+        if (loading || lookedUp?.first != a || resultsFor != a || results.isEmpty() || lookupType(a) == null) {
             return@LaunchedEffect
         }
         tokens = try {
@@ -1088,7 +1089,7 @@ private fun App(
         val force = safetyForce
         safetyForce = false
         val thisSafety = safetyRuns.incrementAndGet()
-        if (detect(a) == null) {
+        if (lookupType(a) == null) {
             safetyResult = null
             homeHistory = null
             safetyLoading = false
@@ -1590,7 +1591,8 @@ private fun HomeTab(
     val clipboard = LocalClipboardManager.current
     val savedWallet = saved.firstOrNull { it.address == address }
     val addressNames = remember(saved) { nameLabels(saved) }
-    val type = detect(address)
+    val type = remember(address) { lookupType(address) }
+    val typo = remember(address) { mistyped(address) }
     val twin = remember(address, saved) { lookalike(address, saved) }
     var showSave by remember { mutableStateOf(false) }
     // Another address opened (shared from Telegram, say) while Save was open: close it, or saving would act on the
@@ -1728,6 +1730,7 @@ private fun HomeTab(
                     }
                 }
             }
+            if (typo) item(key = "typo:$address") { TypoCard() }
             message?.let { m -> item(key = "message") { Text(m, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) } }
             // Exchange identity (badge, name, balance warning) or, for a very busy business / bot address, a red
             // warning, shown above the balance so it's read first.
@@ -2609,6 +2612,8 @@ private fun WalletDialog(
     var note by remember { mutableStateOf(initial.note) }
     val type = detect(addr)
     val fullAddr = if (type == AddrType.EVM) withNet(rawAddress(addr), net) else addr
+    // Never a new wallet with a typo; one saved before this check can still be renamed or moved.
+    val typo = remember(addr) { mistyped(addr) } && existing.none { it.address == initial.address && rawAddress(it.address) == rawAddress(addr) }
     val duplicate = existing.firstOrNull { w ->
         w.address != initial.address && accountKey(w.address) == accountKey(fullAddr) && netOf(w.address) == netOf(fullAddr)
     }
@@ -2645,9 +2650,10 @@ private fun WalletDialog(
                                 when {
                                     addr.isEmpty() -> "Paste a USDT address"
                                     type == null -> "Not a supported address"
+                                    typo -> "This address has a typo"
                                     else -> type.label
                                 },
-                                color = if (addr.isNotEmpty() && type == null) MaterialTheme.colorScheme.error
+                                color = if (addr.isNotEmpty() && (type == null || typo)) MaterialTheme.colorScheme.error
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         },
@@ -2661,6 +2667,7 @@ private fun WalletDialog(
                         }
                     }) { Text("Paste address") }
                 }
+                if (typo) Text(TYPO_HELP, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 duplicate?.let {
                     Text(tr("Already saved as") + " " + walletLabel(it), color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall)
@@ -2689,7 +2696,7 @@ private fun WalletDialog(
                         contact = contact, platform = if (contact) "" else platform, note = note.trim(), muted = !contact && muted,
                         silent = !contact && !muted && silent))
                 },
-                enabled = name.isNotBlank() && type != null && duplicate == null,
+                enabled = name.isNotBlank() && type != null && !typo && duplicate == null,
             ) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
@@ -3402,6 +3409,18 @@ private fun WalletNote(text: String, warning: Boolean) {
     }
 }
 
+/** An address whose checksum is wrong ([mistyped]). */
+@Composable
+private fun TypoCard() {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+        Column(Modifier.padding(16.dp)) {
+            Text(tr("This address has a typo") + " · " + tr("don't send"), fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onErrorContainer, translate = false)
+            Spacer(Modifier.height(4.dp))
+            Text(TYPO_HELP, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+        }
+    }
+}
 
 /** This month and last month: what came in and went out (logged payments of your own wallets), in your currency. */
 @Composable

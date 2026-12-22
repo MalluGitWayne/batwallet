@@ -1021,12 +1021,7 @@ internal fun tonFriendly(raw: String?): String? {
     body[0] = 0x51
     body[1] = wc.toByte()
     for (i in 0 until 32) body[2 + i] = hex.substring(i * 2, i * 2 + 2).toInt(16).toByte()
-    var crc = 0 // CRC-16/XMODEM
-    for (b in body) {
-        crc = crc xor ((b.toInt() and 0xff) shl 8)
-        repeat(8) { crc = if (crc and 0x8000 != 0) (crc shl 1) xor 0x1021 else crc shl 1 }
-        crc = crc and 0xffff
-    }
+    val crc = crc16(body)
     return java.util.Base64.getUrlEncoder().encodeToString(body + byteArrayOf((crc shr 8).toByte(), crc.toByte()))
 }
 

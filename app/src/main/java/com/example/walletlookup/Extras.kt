@@ -122,8 +122,8 @@ private fun bchHistory(a: String): History {
 private fun bchKey(address: String): String =
     (legacyToCashAddr(address) ?: address.trim()).lowercase().removePrefix("bitcoincash:")
 
-private const val BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
-private const val CASHADDR_CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+internal const val BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+internal const val CASHADDR_CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
 
 /**
  * A legacy Bitcoin address (1… or 3…) as the same Bitcoin Cash address in cashaddr form ("bitcoincash:q…" or
@@ -142,7 +142,7 @@ internal fun legacyToCashAddr(legacy: String): String? {
 }
 
 /** Base58 with its 4-byte double-SHA-256 checksum, decoded and checked (null if it doesn't match). */
-private fun base58Check(s: String): ByteArray? {
+internal fun base58Check(s: String): ByteArray? {
     if (s.isEmpty()) return null
     var n = BigInteger.ZERO
     for (c in s) {
@@ -175,7 +175,7 @@ private fun toFiveBits(data: ByteArray): List<Int> {
 }
 
 /** The cashaddr checksum's BCH code (polymod) over 5-bit values. */
-private fun cashPolymod(values: List<Int>): Long {
+internal fun cashPolymod(values: List<Int>): Long {
     var c = 1L
     for (d in values) {
         val c0 = (c ushr 35).toInt()

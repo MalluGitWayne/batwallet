@@ -51,11 +51,19 @@ fun parseBackup(json: String): List<SavedAddress> {
     return (0 until arr.length()).mapNotNull<Int, SavedAddress> { i ->
         val o = arr.getJSONObject(i)
         val address = o.optString("address").trim()
-        if (address.isEmpty()) null
+        // Not an address (a damaged or hand-edited file): saving it would only ever show errors.
+        if (detect(address) == null) null
         else SavedAddress(o.optString("name", address.take(8)), address, o.optString("group", ""),
             o.optBoolean("contact", false), o.optBoolean("pinned", false), o.optString("platform", ""), o.optString("note", ""),
             o.optBoolean("archived", false), o.optBoolean("muted", false), o.optBoolean("silent", false))
     }.map(::foldered)
+}
+
+/** How many entries of a backup [parseBackup] leaves out because they hold no address. */
+fun backupSkipped(json: String): Int {
+    val t = json.trim()
+    val arr = if (t.startsWith("[")) JSONArray(t) else JSONObject(t).getJSONArray("wallets")
+    return arr.length() - parseBackup(json).size
 }
 
 /** The Etherscan key saved in a backup file (empty when the backup has none). */
