@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -31,12 +32,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +52,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -581,20 +585,12 @@ internal fun TransactionScreen(
     BackHandler(onBack = onBack)
     naming?.let { addr ->
         var contactName by remember(addr) { mutableStateOf("") }
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { naming = null },
-            title = { Text("Save as contact") },
-            text = {
-                androidx.compose.material3.OutlinedTextField(value = contactName, onValueChange = { contactName = it },
-                    label = { Text("Name (e.g. Ali)") }, singleLine = true)
-            },
-            confirmButton = {
-                TextButton(onClick = { onSaveContact(addr, contactName.trim()); naming = null }, enabled = contactName.isNotBlank()) {
-                    Text("Save")
-                }
-            },
-            dismissButton = { TextButton(onClick = { naming = null }) { Text("Cancel") } },
-        )
+        fun save() { onSaveContact(addr, contactName.trim()); naming = null }
+        BatSheet("Save as contact", { naming = null }, primary = "Save", onPrimary = ::save, enabled = contactName.isNotBlank(),
+            typed = contactName.isNotEmpty()) {
+            androidx.compose.material3.OutlinedTextField(value = contactName, onValueChange = { contactName = it.take(MAX_NAME) },
+                label = { Text("Name (e.g. Ali)") }, singleLine = true, keyboardOptions = NameKeys, modifier = Modifier.fillMaxWidth().autoFocus())
+        }
     }
     @Composable
     fun Party(label: String, addr: String?) {
@@ -713,19 +709,19 @@ internal fun TransactionScreen(
                 item {
                     val ctx = androidx.compose.ui.platform.LocalContext.current
                     val store = remember { Store(ctx) }
-                    var note by remember(h) { mutableStateOf(store.txNote(h)) }
-                    var saved by remember(h) { mutableStateOf(note) }
-                    Column {
-                        Column {
-                            androidx.compose.material3.OutlinedTextField(
-                                value = note, onValueChange = { note = it }, modifier = Modifier.fillMaxWidth(), shape = Radius.m, label = { Text("Note") },
-                                placeholder = { Text("e.g. rent for May") }, maxLines = 4,
-                            )
-                            if (note.trim() != saved.trim()) {
-                                SecondaryButton("Save note", { store.setTxNote(h, note); saved = note }, Modifier.padding(top = Space.s))
-                            }
-                        }
+                    var note by rememberSaveable(h) { mutableStateOf(store.txNote(h)) }
+                    // Saved by itself: a moment after you stop typing, and when you leave the page.
+                    LaunchedEffect(h, note) {
+                        if (note.trim() == store.txNote(h)) return@LaunchedEffect
+                        kotlinx.coroutines.delay(600)
+                        store.setTxNote(h, note)
                     }
+                    DisposableEffect(h) { onDispose { if (note.trim() != store.txNote(h)) store.setTxNote(h, note) } }
+                    androidx.compose.material3.OutlinedTextField(
+                        value = note, onValueChange = { note = it.take(MAX_NOTE) }, modifier = Modifier.fillMaxWidth(), shape = Radius.m, label = { Text("Note") },
+                        placeholder = { Text("e.g. rent for May") }, maxLines = 4,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    )
                 }
             }
         }
