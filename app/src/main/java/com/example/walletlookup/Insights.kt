@@ -477,8 +477,9 @@ private suspend fun historyRaw(raw: String, networks0: Set<String>?): List<Histo
                             }
                             else -> listOf(quick)
                         }
-                        val coin = runCatching { evmNativePage(c.name, c.chainId, c.blockscout, c.routescan, c.txBase, a) }.getOrNull()
-                        historyOf(c.name, stable + listOfNotNull(coin))
+                        val coin = runCatching { evmNativePage(c.name, c.chainId, c.blockscout, c.routescan, c.txBase, a) }
+                            .getOrElse { notLoaded(EVM_CHAINS.first { it.name == c.name }.sym) }
+                        historyOf(c.name, stable + coin)
                     }
                 }
             }.awaitAll() + noSource
@@ -507,6 +508,9 @@ fun friendlyError(e: Exception): String {
     }
 }
 
+/** In place of a coin's payments that couldn't be loaded: the others still show, and it says what is missing. */
+private fun notLoaded(symbol: String) = Part(emptyList(), note = tr("%s payments couldn't be loaded.").replace("%s", symbol))
+
 /** USDT and USDC transfers on one network, whichever source answers. The main token must; the other may be missing (it says so). */
 private fun stableHistory(c: EvmHist, a: String): List<Part> {
     val main = evmHistory(c, a)
@@ -521,7 +525,7 @@ private fun stableHistory(c: EvmHist, a: String): List<Part> {
             if (p.everyToken) Part(p.items.filter { it.symbol == symbol }, p.bounded, p.reach, p.grows, p.note) else p
         } catch (e: Exception) {
             // What was found still shows, and says what is missing.
-            Part(emptyList(), note = tr("%s payments couldn't be loaded.").replace("%s", symbol))
+            notLoaded(symbol)
         }
     }
 }
@@ -824,7 +828,8 @@ private fun tronCached(a: String): History {
     val now = System.currentTimeMillis()
     tronAnswers[key]?.let { (t, h) -> if (now - t < 120_000) return h }
     return try {
-        tronHistory(a).also { tronAnswers[key] = now to it }
+        // One with a part missing isn't kept: the next request tries again.
+        tronHistory(a).also { if (it.note == null) tronAnswers[key] = now to it }
     } catch (e: Exception) {
         tronAnswers[key]?.second ?: throw e
     }
@@ -851,9 +856,9 @@ private fun tronHistory(a: String): History {
     val usdt = sourcePage(items, arr.length(), asked, (0 until arr.length()).minOfOrNull { arr.getJSONObject(it).optLong("block_timestamp") } ?: 0L, 200)
     // Plain TRX transfers too, over the same stretch of time, so coin payments show alongside USDT (tiny amounts
     // are poisoning spam, left out).
-    val coins = runCatching { tronCoinPage(a, if (usdt.bounded) usdt.reach else 0L, System.currentTimeMillis()) }.getOrNull()
-        ?.let { p -> Part(p.items.filter { it.amount >= java.math.BigDecimal("0.01") }, p.bounded, p.reach, p.grows) }
-    return historyOf("Tron", listOfNotNull(usdt, coins))
+    val coins = runCatching { tronCoinPage(a, if (usdt.bounded) usdt.reach else 0L, System.currentTimeMillis()) }
+        .map { p -> Part(p.items.filter { it.amount >= java.math.BigDecimal("0.01") }, p.bounded, p.reach, p.grows) }.getOrElse { notLoaded("TRX") }
+    return historyOf("Tron", listOf(usdt, coins))
 }
 
 internal const val APT_COIN = "0x1::aptos_coin::AptosCoin"
@@ -1019,7 +1024,7 @@ private fun tonHistory(a: String): History {
         val askedCoins = minOf(historyLimit, 50)
         val ev = latest(askedCoins)
         parts += sourcePage(transfers(ev).filter { it.symbol == "TON" }, ev.length(), askedCoins, oldestOf(ev), 50)
-    }
+    }.onFailure { parts += notLoaded("TON") }
     return historyOf("TON", parts)
 }
 

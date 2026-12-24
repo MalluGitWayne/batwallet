@@ -539,7 +539,9 @@ internal fun evmNativePage(name: String, chainId: Long, blockscout: String?, rou
     }
     fun etherscanStyle(url: String): Part {
         val j = JSONObject(http(url))
-        return if (j.optString("status") != "1") Part(emptyList()) else etherscanPage(j)
+        if (j.optString("status") == "1") return etherscanPage(j)
+        // Status 0 is "none" as well as "refused": only the first is an empty list.
+        return if (j.optString("message").contains("No transactions", true)) Part(emptyList()) else throw IOException("HTTP " + j.optString("message"))
     }
     /** Ethplorer (Ethereum) / Binplorer (BSC): free with their public "freekey". */
     fun plorer(host: String): Part {

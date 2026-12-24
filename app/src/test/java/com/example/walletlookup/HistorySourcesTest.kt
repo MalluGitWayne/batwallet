@@ -12,6 +12,32 @@ class HistorySourcesTest {
     private fun trc20(id: String, type: String?, value: String, from: String, to: String, at: Long) =
         """{"transaction_id":"$id",${type?.let { "\"type\":\"$it\"," }.orEmpty()}"value":"$value","from":"$from","to":"$to","block_timestamp":$at}"""
 
+    private val evm = "0x3f5CE5FBFe3E9af3971dD833D26bA9b5C936f0b1"
+    private val missing = { sym: String -> "$sym payments couldn't be loaded." }
+
+    @Test fun `a coin whose payments fail to load is named, on every network`() {
+        val none = """{"status":"0","message":"No transactions found","result":[]}"""
+        // Only the stablecoin lists answer.
+        Fake.answer = { u, _ -> when {
+            "tokentx" in u -> 200 to none
+            "token-transfers" in u -> 200 to """{"items":[]}"""
+            "transactions/trc20" in u -> 200 to """{"data":[]}"""
+            "/jettons/" in u -> 200 to """{"events":[]}"""
+            "action=txlist" in u -> 200 to """{"status":"0","message":"NOTOK","result":"Max rate limit reached"}"""
+            else -> 500 to "x"
+        } }
+        fun note(a: String, net: String?) = runBlocking { history(a, net?.let { setOf(it) }) }.single().let { it.error to it.note }
+        assertEquals(null to missing("ETH"), note(evm, "Ethereum"))
+        assertEquals(null to missing("ETH"), note(evm, "Optimism"))
+        assertEquals(null to missing("AVAX"), note(evm, "Avalanche"))
+        assertEquals(null to missing("CELO"), note(evm, "Celo"))
+        assertEquals(null to missing("TRX"), note("TGSNahJvAdh86aR5pdcxiep1mBWSRK3HHN", null))
+        assertEquals(null to missing("TON"), note("0:" + "5".repeat(64), null))
+        // Answered with "none": nothing is missing.
+        Fake.answer = { u, _ -> if ("routescan" in u) 200 to none else 500 to "x" }
+        assertEquals(null to null, note(evm, "Avalanche"))
+    }
+
     @Test fun `a tron approval is not a payment`() {
         val me = "TGSNahJvAdh86aR5pdcxiep1mBWSRK3HHM"; val other = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"
         Fake.answer = { u, _ -> when {
