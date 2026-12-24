@@ -568,6 +568,7 @@ class Store(context: Context) {
                 chain = r.getString("chain"),
                 rows = rows,
                 active = r.optBoolean("active", true),
+                unsure = r.optBoolean("unsure"),
                 error = r.optString("error").ifEmpty { null },
                 usdt = BigDecimal(r.optString("usdt", "0")),
                 usdc = BigDecimal(r.optString("usdc").ifEmpty { "0" }),
@@ -588,7 +589,7 @@ class Store(context: Context) {
                 JSONObject()
                     .put("chain", r.chain).put("rows", rows)
                     .put("error", r.error.orEmpty())
-                    .put("active", r.active).put("usdt", r.usdt.toPlainString()).put("usdc", r.usdc.toPlainString())
+                    .put("active", r.active).put("unsure", r.unsure).put("usdt", r.usdt.toPlainString()).put("usdc", r.usdc.toPlainString())
                     .put("nativeSym", r.nativeSym).put("native", r.native.toPlainString())
                     .put("usd", r.usd?.toPlainString().orEmpty())
             )

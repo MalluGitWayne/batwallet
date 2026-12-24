@@ -257,9 +257,9 @@ internal fun HomeTab(
             if (typo) item(key = "typo:$address") { TypoCard() }
             message?.let { m -> item(key = "message") { Text(m, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) } }
             // Not activated: every network answered and none shows a balance or any activity.
-            val unused = results.isNotEmpty() && results.all { it.error == null && !it.active }
+            val unused = neverUsed(results)
             // Networks that didn't answer: a clean result would only be partial.
-            val unanswered = results.filter { it.error != null }.map { it.network }
+            val unanswered = notSure(results)
             // Keyed by address, so its open Details don't carry over to the next address.
             if (type != null) item(key = "safety:$address") {
                 SafetyCard(safety, safetyLoading || loading && results.isEmpty(), twin, savedWallet, platform, unused, unanswered,

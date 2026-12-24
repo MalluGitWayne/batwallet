@@ -146,4 +146,38 @@ class LookupFixesTest {
         val b = java.util.Base64.getUrlDecoder().decode(USDT_TON)
         assertEquals(USDT_TON_RAW, "${b[1]}:" + b.copyOfRange(2, 34).joinToString("") { "%02x".format(it) })
     }
+
+    @Test fun `an address whose activity couldn't be checked isn't called never used`() = runBlocking {
+        val sol = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU"
+        val apt = "0x" + "7".repeat(63) + "1"
+        var activity: Pair<Int, String> = 503 to "x"
+        Fake.answer = { u, body -> when {
+            "getBalance" in body -> 200 to """{"result":{"value":0}}"""
+            "getMultipleAccounts" in body -> 200 to """{"result":{"value":[null,null]}}"""
+            "getSignaturesForAddress" in body -> activity
+            "/view" in u -> 200 to """["0"]"""
+            "/accounts/" in u -> activity
+            else -> 500 to "x"
+        } }
+        for ((a, type, none) in listOf(Triple(sol, AddrType.SOLANA, 200 to """{"result":[]}"""), Triple(apt, AddrType.APTOS, 404 to """{"error_code":"account_not_found"}"""))) {
+            activity = 503 to "x"
+            val r = lookup(a, type, withPrices = false)
+            assertEquals(null, r.single().error)
+            assertEquals(false, neverUsed(r))
+            assertEquals(listOf(r.single().network), notSure(r))
+            assertEquals(null, r.single().rows.firstOrNull { it.first == "Transactions sent" })
+            // It answered: nothing there.
+            activity = none
+            assertEquals(true, neverUsed(lookup(a, type, withPrices = false)))
+        }
+        // Solana's first node only remembers a day: with the other one down, "nothing" there isn't "never".
+        val other = Fake.answer
+        Fake.answer = { u, body -> if ("getSignaturesForAddress" !in body) other(u, body)
+            else if ("publicnode" in u) 200 to """{"result":[]}""" else 503 to "x" }
+        assertEquals(listOf("Solana"), notSure(lookup(sol, AddrType.SOLANA, withPrices = false)))
+        val h = history(sol, null)
+        assertEquals("Only the last day's payments could be loaded.", h.single().note)
+        assertEquals(Level.INFO, activityCheck(h)!!.level)
+        Fake.answer = { u, _ -> 500 to "no fake for $u" }
+    }
 }

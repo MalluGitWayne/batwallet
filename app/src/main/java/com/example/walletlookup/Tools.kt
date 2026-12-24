@@ -187,7 +187,7 @@ fun SendCheckDialog(onOpen: (String) -> Unit, onDismiss: () -> Unit) {
                 emptyList()
             }
             val ok = results.filter { it.error == null }
-            val unanswered = results.filter { it.error != null }.map { it.network }
+            val unanswered = notSure(results)
             when {
                 results.isEmpty() || ok.isEmpty() -> {
                     out += Level.INFO to (tr("Couldn't fully check") + " · " + tr(lookupError ?: "No network answered."))

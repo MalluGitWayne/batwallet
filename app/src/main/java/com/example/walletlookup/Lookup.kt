@@ -67,6 +67,8 @@ data class ChainResult(
     val native: BigDecimal = BigDecimal.ZERO,
     /** Everything on this network in dollars (stablecoins + native coin), null if the price is unavailable. */
     val usd: BigDecimal? = null,
+    /** The balances are known, but whether it was ever used couldn't be checked ([active] only tells the balances). */
+    val unsure: Boolean = false,
 ) {
     /** Network name without the older " · USDT …" suffix that cached results may still carry. */
     val network: String get() = chain.substringBefore(" ·")
@@ -98,6 +100,14 @@ internal fun keepLastGood(fresh: List<ChainResult>, old: List<ChainResult>): Lis
 }
 
 data class WalletTotals(val usdt: BigDecimal, val usd: BigDecimal?)
+
+/** Networks that can't say whether the address was ever used: no answer, or none about its activity. */
+internal fun notSure(results: List<ChainResult>): List<String> =
+    results.filter { it.error != null || it.unsure && !it.active }.map { it.network }
+
+/** Never used: every network answered, about its activity too, and none shows any. */
+internal fun neverUsed(results: List<ChainResult>): Boolean =
+    results.isNotEmpty() && notSure(results).isEmpty() && results.none { it.active }
 
 /** A saved lookup result and when it was fetched (epoch millis). */
 data class Cached(val results: List<ChainResult>, val time: Long) {
@@ -676,9 +686,12 @@ internal fun solanaCall(method: String, params: JSONArray): JSONObject {
             }
         }
     }
-    partial?.let { return it }
+    partial?.let { return it.put(CUT, true) }
     throw last ?: IOException("Solana RPC error")
 }
+
+/** Set on a signature list that only covers the last day, because the node that keeps them all didn't answer. */
+internal const val CUT = "cut_to_last_day"
 
 /** Whether publicnode's answer may be cut short by its one-day memory: no transaction, or fewer signatures than asked. */
 internal fun solanaMaybePruned(method: String, params: JSONArray, r: JSONObject): Boolean = when (method) {
@@ -693,7 +706,9 @@ private fun solana(a: String): ChainResult {
     val tokens = solanaTokenAccounts(a, SOL_STABLES.keys)
     fun token(mint: String): BigDecimal = tokens[mint]?.second ?: BigDecimal.ZERO
     val sigs = runCatching {
-        solanaCall("getSignaturesForAddress", JSONArray().put(a).put(JSONObject().put("limit", 1))).getJSONArray("result")
+        solanaCall("getSignaturesForAddress", JSONArray().put(a).put(JSONObject().put("limit", 1)))
+            // Nothing in the last day isn't "never".
+            .takeUnless { it.optBoolean(CUT) && it.getJSONArray("result").length() == 0 }?.getJSONArray("result")
     }.getOrNull()
     val extra = mutableListOf<Pair<String, String>>()
     sigs?.takeIf { it.length() > 0 }?.getJSONObject(0)?.optLong("blockTime")?.takeIf { it > 0 }?.let {
@@ -702,7 +717,7 @@ private fun solana(a: String): ChainResult {
     return build("Solana", "SOL", "solana", amount(BigInteger.valueOf(lamports), 9),
         listOf("USDT (Solana)" to token("Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"),
             "USDC (Solana)" to token("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v")),
-        extra, activity = sigs != null && sigs.length() > 0)
+        extra, activity = sigs != null && sigs.length() > 0).copy(unsure = sigs == null)
 }
 // ---------- TON (toncenter; tonapi for an account it doesn't know) ----------
 
@@ -801,9 +816,15 @@ private fun aptos(raw: String): ChainResult {
     }
     val usdt = amount(view("0x1::primary_fungible_store::balance", "0x1::fungible_asset::Metadata", a, USDT_APTOS), 6)
     val apt = amount(view("0x1::coin::balance", "0x1::aptos_coin::AptosCoin", a), 8)
-    val seq = runCatching { JSONObject(http("$APTOS_NODE/accounts/$a")).optString("sequence_number", "0") }.getOrDefault("0")
+    // Null: couldn't be checked. "Not found" is an answer: an account that was never set up.
+    val seq = try {
+        JSONObject(http("$APTOS_NODE/accounts/$a")).optString("sequence_number", "0")
+    } catch (e: Exception) {
+        if (e.message?.startsWith("HTTP 404") == true) "0" else null
+    }
     return build("Aptos", "APT", "aptos", apt,
-        listOf("USDT (Aptos)" to usdt), listOf("Transactions sent" to seq), activity = seq != "0")
+        listOf("USDT (Aptos)" to usdt), listOfNotNull(seq?.let { "Transactions sent" to it }),
+        activity = seq != null && seq != "0").copy(unsure = seq == null)
 }
 
 // ---------- Cardano (Koios) ----------

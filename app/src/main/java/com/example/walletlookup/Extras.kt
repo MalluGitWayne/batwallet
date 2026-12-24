@@ -329,7 +329,9 @@ private fun solanaHistory(a: String): History {
     val bounds = mutableListOf<Part>()
     // One request at a time: Solana's free RPC rejects batches.
     fun sigsOf(account: String, limit: Int, cap: Int): List<String> {
-        val arr = solanaCall("getSignaturesForAddress", JSONArray().put(account).put(JSONObject().put("limit", limit))).getJSONArray("result")
+        val answer = solanaCall("getSignaturesForAddress", JSONArray().put(account).put(JSONObject().put("limit", limit)))
+        if (answer.optBoolean(CUT)) bounds += Part(emptyList(), note = "Only the last day's payments could be loaded.")
+        val arr = answer.getJSONArray("result")
         val oldest = (0 until arr.length()).map { arr.getJSONObject(it).optLong("blockTime") }.filter { it > 0 }.minOrNull() ?: 0L
         bounds += sourcePage(emptyList(), arr.length(), limit, oldest * 1000, cap)
         return (0 until arr.length()).map { arr.getJSONObject(it).getString("signature") }
