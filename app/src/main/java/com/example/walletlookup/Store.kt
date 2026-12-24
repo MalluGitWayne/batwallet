@@ -27,6 +27,8 @@ data class SavedAddress(
     val muted: Boolean = false,
     /** Silent wallets notify without sound or vibration (big payments too). */
     val silent: Boolean = false,
+    /** "This is an exchange account", as you set it; null when you never did, and the folder and name decide ([onExchange]). */
+    val exchange: Boolean? = null,
 )
 
 /** How the Wallets tab orders addresses. CUSTOM is your own order (Move up / Move down). */
@@ -44,6 +46,9 @@ data class Seen(
     val to: String? = null,
 )
 
+/** A saved wallet's "exchange account" switch: missing (never touched, or saved by an older version) is null. */
+private fun exchangeOf(o: JSONObject): Boolean? = o.opt("exchange") as? Boolean
+
 /** The saved list from its stored text: every entry that can be read, and whether something couldn't. */
 internal fun readSaved(text: String): Pair<List<SavedAddress>, Boolean> {
     val arr = runCatching { JSONArray(text) }.getOrNull() ?: return emptyList<SavedAddress>() to true
@@ -52,7 +57,7 @@ internal fun readSaved(text: String): Pair<List<SavedAddress>, Boolean> {
             val o = arr.getJSONObject(i)
             SavedAddress(o.getString("name"), o.getString("address"), o.optString("group", ""),
                 o.optBoolean("contact", false), o.optBoolean("pinned", false), o.optString("platform", ""), o.optString("note", ""),
-                o.optBoolean("archived", false), o.optBoolean("muted", false), o.optBoolean("silent", false))
+                o.optBoolean("archived", false), o.optBoolean("muted", false), o.optBoolean("silent", false), exchangeOf(o))
         }.getOrNull()
     }
     return list.map(::foldered) to (list.size < arr.length())
@@ -99,7 +104,7 @@ fun parseBackup(json: String): List<SavedAddress> {
         if (detect(address) == null) null
         else SavedAddress(o.optString("name", address.take(8)), address, o.optString("group", ""),
             o.optBoolean("contact", false), o.optBoolean("pinned", false), o.optString("platform", ""), o.optString("note", ""),
-            o.optBoolean("archived", false), o.optBoolean("muted", false), o.optBoolean("silent", false))
+            o.optBoolean("archived", false), o.optBoolean("muted", false), o.optBoolean("silent", false), exchangeOf(o))
     }.map(::foldered)
 }
 
@@ -182,7 +187,7 @@ class Store(context: Context) {
         list.forEach {
             arr.put(JSONObject().put("name", it.name).put("address", it.address).put("group", it.group)
                 .put("contact", it.contact).put("pinned", it.pinned).put("platform", it.platform).put("note", it.note)
-                .put("archived", it.archived).put("muted", it.muted).put("silent", it.silent))
+                .put("archived", it.archived).put("muted", it.muted).put("silent", it.silent).putOpt("exchange", it.exchange))
         }
         val edit = prefs.edit().putString("addresses", arr.toString()).putLong("addresses_changed", System.currentTimeMillis())
         // A wallet that wasn't saved before (newly added, or from a backup) starts clean: starting balances or a
@@ -512,7 +517,7 @@ class Store(context: Context) {
         loadAddresses().forEach {
             arr.put(JSONObject().put("name", it.name).put("address", it.address).put("group", it.group)
                 .put("contact", it.contact).put("pinned", it.pinned).put("platform", it.platform).put("note", it.note)
-                .put("archived", it.archived).put("muted", it.muted).put("silent", it.silent))
+                .put("archived", it.archived).put("muted", it.muted).put("silent", it.silent).putOpt("exchange", it.exchange))
         }
         return JSONObject().put("app", "Batwallet").put("version", 2).put("wallets", arr)
             .put("group_order", JSONArray(groupOrder)).put("settings", settingsJson())

@@ -96,6 +96,8 @@ internal fun WalletDialog(
     var contact by rememberSaveable { mutableStateOf(initial.contact) }
     var muted by rememberSaveable { mutableStateOf(initial.muted) }
     var silent by rememberSaveable { mutableStateOf(initial.silent) }
+    // Null until you touch it: then the folder and the name decide.
+    var exchange by rememberSaveable { mutableStateOf(initial.exchange) }
     var net by rememberSaveable { mutableStateOf(netOf(initial.address)) }
     var note by rememberSaveable { mutableStateOf(initial.note) }
     var more by rememberSaveable { mutableStateOf(initial.note.isNotBlank() || initial.muted || initial.silent) }
@@ -114,7 +116,7 @@ internal fun WalletDialog(
     val finalName = name.trim().ifEmpty { fallback }
     fun save() = onConfirm(initial.copy(name = finalName, address = fullAddr, group = if (contact) "" else group.trim(),
         contact = contact, platform = if (contact) "" else initial.platform, note = note.trim(), muted = !contact && muted,
-        silent = !contact && !muted && silent))
+        silent = !contact && !muted && silent, exchange = if (contact) null else exchange))
     BatSheet(
         title, onDismiss, primary = "Save", onPrimary = ::save,
         enabled = finalName.isNotEmpty() && type != null && !typo && duplicate == null,
@@ -178,6 +180,10 @@ internal fun WalletDialog(
                 }
             }
         }
+        val asExchange = SavedAddress(name, fullAddr, group.trim(), exchange = exchange).onExchange
+        // Shown where it matters: an exchange is named, or it was set; else under More options.
+        val exchangeRow = !contact && knownPlatform(fullAddr) == null && (more || asExchange || exchange != null || namesExchange("$group $name"))
+        if (exchangeRow) SwitchRow("This is an exchange account", "Its balance stays out of your total, and only money coming in alerts", asExchange) { exchange = it }
         // Rarely needed: folded away unless one of them is in use.
         if (!more) TextButton(onClick = { more = true }, contentPadding = PaddingValues(0.dp)) { Text("More options") }
         else {

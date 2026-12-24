@@ -268,7 +268,7 @@ internal fun HomeTab(
             // Exchange identity (badge, name, balance warning) or, for a very busy business / bot address, a red
             // warning, shown above the balance so it's read first.
             val exchangeId = if (type != null && results.isNotEmpty())
-                exchangeIdentity(address, platform, savedWallet?.group.orEmpty(), savedWallet?.name.orEmpty()) else null
+                exchangeIdentity(address, platform, savedWallet?.group.orEmpty(), savedWallet?.name.orEmpty(), savedWallet?.exchange) else null
             if (exchangeId != null) {
                 item(key = "exchange:$address") { ExchangeCard(exchangeId) }
             } else if (type != null && results.isNotEmpty()) {
@@ -280,7 +280,7 @@ internal fun HomeTab(
             // Keyed by address, so "Show anyway" on one exchange wallet doesn't stay open for the next one.
             if (type != null) item(key = "balance:$address") {
                 BalanceCard(type, results, loading = loading && results.isEmpty(),
-                    exchange = exchangeId != null || isExchangeWallet(address, savedWallet?.group.orEmpty(), savedWallet?.name.orEmpty()),
+                    exchange = exchangeId != null || (savedWallet?.onExchange ?: isExchangeWallet(address)),
                     // An exchange's own wallet holds everyone's coins: its total is hidden until you ask for it.
                     hiddenAtFirst = exchangeId?.ownWallet == true || savedWallet?.onExchange == true) {
                     Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Space.s)) {

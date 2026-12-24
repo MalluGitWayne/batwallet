@@ -83,12 +83,24 @@ private val EXCHANGES = listOf(
     "crypto.com", "mexc", "bitget", "bingx", "bitmart", "upbit", "wazirx", "coindcx",
 )
 
-/** True for a wallet on an exchange: its folder or name mentions one, or it is a known exchange address. */
+/** Words that say it's something else than an account at that exchange: its wallet app, or what a wallet is for. */
+private val OTHER_WORDS = Regex("(?<!\\p{L})(wallets?|web3|defi|dex|swap|nft|onchain|on-chain|self[- ]custody|ledger|seed|rent|salary|savings?|bills?|food|" +
+    "кошел[её]к|аренда|зарплата|वॉलेट|किराया)(?![\\p{L}\\p{M}])")
+
+/** The exchange (as in [EXCHANGES]) this folder or wallet name stands for, or null: "OKX Wallet" is an app, not an account. */
+private fun exchangeNamed(text: String): String? {
+    val t = text.lowercase()
+    return EXCHANGES.firstOrNull { mentionsExchange(t, it) }?.takeIf { !OTHER_WORDS.containsMatchIn(t) }
+}
+
+/**
+ * True for a wallet on an exchange, as far as can be told: its folder or name is an exchange's, or it is a known
+ * exchange address. What you chose for a saved wallet yourself comes first ([onExchange]).
+ */
 fun isExchangeWallet(address: String, folder: String = "", name: String = ""): Boolean =
     // Asked many times per screen (totals, rows, folders): remember answers instead of re-running the matching.
     exchangeMemo.getOrPut("$address|$folder|$name") {
-        val text = "$folder $name".lowercase()
-        knownPlatform(address) != null || EXCHANGE_WORDS.any { it.containsMatchIn(text) }
+        knownPlatform(address) != null || exchangeNamed(folder) != null || exchangeNamed(name) != null
     }
 
 private val exchangeMemo = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
@@ -97,8 +109,13 @@ private val exchangeMemo = java.util.concurrent.ConcurrentHashMap<String, Boolea
 private val EXCHANGE_WORDS = EXCHANGES.map { Regex("(?<![a-z])" + Regex.escape(it) + "(?![a-z])") }
 private fun mentionsExchange(text: String, key: String) = EXCHANGE_WORDS[EXCHANGES.indexOf(key)].containsMatchIn(text)
 
+/** An exchange is mentioned at all, also as "OKX Wallet": the switch in a wallet's settings is then worth showing. */
+internal fun namesExchange(text: String): Boolean = text.lowercase().let { t -> EXCHANGE_WORDS.any { it.containsMatchIn(t) } }
+
 /** A wallet on an exchange holds the exchange's coins, not yours: it stays out of totals and its balance is hidden. */
-val SavedAddress.onExchange: Boolean get() = isExchangeWallet(address, group, name)
+val SavedAddress.onExchange: Boolean
+    get() = if (exchange == null) isExchangeWallet(address, group, name) else exchange || knownPlatform(address) != null
+
 /**
  * The warning for a very busy address that isn't a known exchange wallet ([isBusyAddress]); null otherwise.
  * Only asked when [exchangeIdentity] found no exchange: known exchange wallets, addresses in an exchange folder or
@@ -139,14 +156,18 @@ private val EXCHANGE_NAMES = mapOf(
  */
 fun exchangeFor(address: String?, label: String? = null): String? {
     address?.let(::knownPlatform)?.let { return it.substringBefore(" (") }
-    val text = label?.lowercase() ?: return null
-    return EXCHANGES.firstOrNull { mentionsExchange(text, it) }?.let { EXCHANGE_NAMES[it] }
+    // "Folder · Name": either can be the exchange's.
+    return label?.split(" · ")?.firstNotNullOfOrNull(::exchangeNamed)?.let { EXCHANGE_NAMES[it] }
 }
 
-fun exchangeIdentity(address: String, platform: Platform?, folder: String = "", name: String = ""): ExchangeId? {
+/** [chosen]: what you set for this wallet with "This is an exchange account", null when you never did. */
+fun exchangeIdentity(address: String, platform: Platform?, folder: String = "", name: String = "", chosen: Boolean? = null): ExchangeId? {
     knownPlatform(address)?.let { return ExchangeId(it, Attribution.CONFIRMED, ownWallet = true) }
-    val text = "$folder $name".lowercase()
-    EXCHANGES.firstOrNull { mentionsExchange(text, it) }?.let { return ExchangeId(EXCHANGE_NAMES[it] ?: it, Attribution.YOUR_LABEL, ownWallet = false) }
+    if (chosen == false) return null
+    val named = if (chosen == true) "$folder $name".lowercase().let { text -> EXCHANGES.firstOrNull { mentionsExchange(text, it) } }
+        else exchangeNamed(folder) ?: exchangeNamed(name)
+    named?.let { return ExchangeId(EXCHANGE_NAMES[it] ?: it, Attribution.YOUR_LABEL, ownWallet = false) }
+    if (chosen == true) return ExchangeId(platform?.name ?: name.ifBlank { folder }, Attribution.YOUR_LABEL, ownWallet = false)
     platform?.takeIf { it.how.startsWith("Likely") }?.let { return ExchangeId(it.name, Attribution.POSSIBLE, ownWallet = false) }
     return null
 }
