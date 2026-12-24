@@ -688,7 +688,7 @@ object Alerts {
                     if (type != null) {
                         val results = withRequestBudget(STEP_BUDGET_MS) { lookup(w.address, type) }
                         val known = keepLastGood(results.orEmpty(), store.loadCache(w.address)?.results.orEmpty())
-                        if (known.isNotEmpty() && known.none { it.error != null } && stillSaved(store, w.address)) {
+                        if (known.any { it.error == null } && stillSaved(store, w.address)) {
                             store.saveCache(w.address, Cached(known, System.currentTimeMillis()))
                             refreshed = includes(results.orEmpty(), moves.map { it.first to next.getValue(it.first) })
                         }

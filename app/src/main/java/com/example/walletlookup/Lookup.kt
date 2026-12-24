@@ -105,6 +105,10 @@ data class Cached(val results: List<ChainResult>, val time: Long) {
     val totals: WalletTotals = totalsOf(results)
 }
 
+/** Known to be worth under $1: every network answered, and prices are there. */
+internal fun isSmall(c: Cached?): Boolean =
+    c != null && c.results.none { it.error != null } && c.totals.usd?.let { it < BigDecimal.ONE } == true
+
 fun totalsOf(results: List<ChainResult>): WalletTotals = WalletTotals(
     results.fold(BigDecimal.ZERO) { s, r -> s + r.usdt },
     if (results.any { it.error == null && it.usd == null && it.active }) null

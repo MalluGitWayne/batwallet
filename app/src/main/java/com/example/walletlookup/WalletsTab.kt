@@ -159,7 +159,7 @@ internal fun WalletsTab(
         val shown = tabList
             // Wallets worth under $1 can be hidden (ones not loaded yet stay visible), never contacts or exchange
             // accounts: their balance says nothing about them.
-            .filter { w -> !hideSmall || w.contact || w.onExchange || (cache[w.address]?.totals?.usd ?: return@filter true) >= BigDecimal.ONE }
+            .filter { w -> !hideSmall || w.contact || w.onExchange || !isSmall(cache[w.address]) }
             .filter { w ->
                 q.isEmpty() || w.name.contains(q, true) || w.group.contains(q, true) ||
                     labelOf(w.address).contains(q, true) || rawAddress(w.address).contains(q, true)
@@ -520,7 +520,11 @@ private fun WalletRow(
             // An exchange's coins aren't yours: no balance here (the wallet page can still show it).
             item.onExchange -> Text("Exchange", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            cached != null -> Text(hideable(money(cached.totals.usd)), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            cached != null -> {
+                // A network that has never answered: this isn't everything.
+                if (cached.results.any { it.error != null }) BatIcon(R.drawable.ic_triangle_alert, "Some networks didn't answer", Modifier.padding(end = Space.xs), size = 16.dp, tint = Caution)
+                Text(hideable(money(cached.totals.usd)), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            }
             syncing -> BatSpinner(size = 16.dp)
             failed -> BatIcon(R.drawable.ic_triangle_alert, "Couldn't load", tint = Caution)
             else -> Text("—", color = MaterialTheme.colorScheme.onSurfaceVariant)

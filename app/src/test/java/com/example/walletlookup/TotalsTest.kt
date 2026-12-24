@@ -9,6 +9,23 @@ import java.math.BigDecimal
 
 /** Totals and payment sums count each account and network once, and Home keeps what a failed network had. */
 class TotalsTest {
+    @Test fun `a network that never answered is kept as not known, not as zero`() {
+        val s = Store(FakeContext())
+        val a = "0x2222222222222222222222222222222222222222"
+        val c = Cached(listOf(ChainResult("BSC", usdt = BigDecimal("0.50"), nativeSym = "BNB", usd = BigDecimal("0.50")), ChainResult("Polygon", error = "HTTP 503")), 5L)
+        s.saveCache(a, c)
+        val back = s.loadCache(a)!!
+        assertEquals(listOf(null, "HTTP 503"), back.results.map { it.error })
+        assertEquals(setOf("USDT|BSC", "USDC|BSC", "BNB|BSC"), balancesOf(back.results).keys)
+        assertEquals(0, BigDecimal("0.50").compareTo(worthOf(back.results).usd))
+        // Under $1 as far as known, but not hidden as small; and its next good answer replaces the unknown.
+        assertEquals(false, isSmall(back))
+        val next = keepLastGood(listOf(ChainResult("BSC", error = "x"), ChainResult("Polygon", usdt = BigDecimal.ZERO, usd = BigDecimal.ZERO)), back.results)
+        assertEquals(listOf(null, null), next.map { it.error })
+        assertEquals(true, isSmall(Cached(next, 6L)))
+        assertEquals(false, isSmall(null))
+    }
+
     private val evm = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"
     private fun w(address: String, name: String = "w") = SavedAddress(name, address)
     private fun r(chain: String, usd: String?, usdt: String = "0", error: String? = null) = ChainResult(

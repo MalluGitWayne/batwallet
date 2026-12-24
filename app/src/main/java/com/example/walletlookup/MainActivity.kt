@@ -653,7 +653,8 @@ private fun App(
     fun remember(addr: String, fresh: List<ChainResult>): List<ChainResult> {
         // Networks that failed this time keep their last good result.
         val merged = keepLastGood(fresh, cache[addr]?.results.orEmpty())
-        if (merged.none { it.error != null } && saved.any { it.address == addr }) {
+        // A network that never answered is kept as "not known", never as zero; the others' balances still show.
+        if (merged.any { it.error == null } && saved.any { it.address == addr }) {
             val c = Cached(merged, System.currentTimeMillis())
             cache = cache + (addr to c)
             store.saveCache(addr, c)
