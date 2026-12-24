@@ -54,6 +54,9 @@ android {
     buildFeatures {
         compose = true
     }
+
+    // Unit tests run without a phone: Android calls that don't matter to a test return nothing instead of failing it.
+    testOptions { unitTests.isReturnDefaultValues = true }
 }
 
 dependencies {

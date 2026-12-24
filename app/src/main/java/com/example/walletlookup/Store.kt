@@ -58,6 +58,21 @@ internal fun readSaved(text: String): Pair<List<SavedAddress>, Boolean> {
     return list.map(::foldered) to (list.size < arr.length())
 }
 
+private val FLAT_OBJECT = Regex("\\{[^{}]*\\}")
+
+/**
+ * A payment log from its stored text: every entry that can be read, and whether something couldn't. One bad entry
+ * never hides the others; in a text that is cut off or broken, the whole entries in it still count.
+ */
+internal fun readActivity(text: String): Pair<List<Seen>, Boolean> {
+    fun seen(o: JSONObject) = Seen(o.getString("sym"), o.getString("net"), BigDecimal(o.getString("amt")), o.getLong("t"),
+        o.optString("hash").ifEmpty { null }, o.optString("from").ifEmpty { null }, o.optString("to").ifEmpty { null })
+    val arr = runCatching { JSONArray(text) }.getOrNull()
+        ?: return FLAT_OBJECT.findAll(text).mapNotNull { m -> runCatching { seen(JSONObject(m.value)) }.getOrNull() }.toList() to true
+    val list = (0 until arr.length()).mapNotNull { i -> runCatching { seen(arr.getJSONObject(i)) }.getOrNull() }
+    return list to (list.size < arr.length())
+}
+
 /** Reads a backup made by [Store.exportJson] (also accepts a bare JSON array of wallets). */
 fun parseBackup(json: String): List<SavedAddress> {
     val t = json.trim()
@@ -197,14 +212,15 @@ class Store(context: Context) {
         prefs.edit().putString("activity:$address", arr.toString()).apply()
     }
 
-    fun loadActivity(address: String): List<Seen> = runCatching {
-        val arr = JSONArray(prefs.getString("activity:$address", "[]"))
-        (0 until arr.length()).map { i ->
-            val o = arr.getJSONObject(i)
-            Seen(o.getString("sym"), o.getString("net"), BigDecimal(o.getString("amt")), o.getLong("t"),
-                o.optString("hash").ifEmpty { null }, o.optString("from").ifEmpty { null }, o.optString("to").ifEmpty { null })
+    fun loadActivity(address: String): List<Seen> {
+        val text = prefs.getString("activity:$address", "[]") ?: "[]"
+        val (list, damaged) = readActivity(text)
+        // The entries that can be read stay; the text as it was is put aside before a new payment saves over it.
+        if (damaged && prefs.getString("damaged_activity:$address", null) != text) {
+            prefs.edit().putString("damaged_activity:$address", text).apply()
         }
-    }.getOrDefault(emptyList())
+        return list
+    }
 
     /**
      * The last safety check of an address and when it ran (re-checked every few hours, not on every open). Kept for
@@ -408,7 +424,7 @@ class Store(context: Context) {
         // Under the payment log's lock, so a background check that is logging a payment can't write it back.
         synchronized(ACTIVITY_LOCK) {
             prefs.edit().remove("cache:$address").remove("snap:$address").remove("snapat:$address").remove("activity:$address")
-                .remove("safety:" + address.lowercase()).apply()
+                .remove("damaged_activity:$address").remove("safety:" + address.lowercase()).apply()
         }
         runCatching {
             // The "history" file: saved transaction lists ("histcache:<address>") and node logs ("loghist:<chain>:<address>").
