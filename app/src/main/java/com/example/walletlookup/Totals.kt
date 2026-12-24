@@ -64,18 +64,40 @@ data class PaymentTotals(val inUsd: BigDecimal, val inCount: Int, val outUsd: Bi
 
 /**
  * Your own wallets' logged payments between [from] and [to] (epoch millis): money in and money out, in USDT (coins
- * at today's price; dust and network fees left out). Exchange wallets count only what came in.
+ * at today's price; dust and network fees left out). Exchange wallets count only what came in. Money moved between
+ * your own wallets is neither received nor sent ([ownMoves]).
  */
 fun paymentTotals(store: Store, from: Long, to: Long): PaymentTotals {
     var inUsd = BigDecimal.ZERO; var outUsd = BigDecimal.ZERO; var ins = 0; var outs = 0
     val mine = store.loadAddresses().filter { !it.contact && !it.archived && knownPlatform(it.address) == null }
+    // Archived ones are still yours: money moved to or from them isn't income either.
+    val yours = store.loadAddresses().filter { !it.contact && knownPlatform(it.address) == null }
+    val ownMove = ownMoves(yours.map { it to store.loadActivity(it.address) })
     for ((w, s) in distinctPayments(mine.map { it to store.loadActivity(it.address) })) {
-        if (s.time < from || s.time >= to || isCoinDust(s.amount, s.symbol)) continue
+        if (s.time < from || s.time >= to || isCoinDust(s.amount, s.symbol) || ownMove(w, s)) continue
         val usd = (if (s.symbol.uppercase().startsWith("USD")) s.amount.abs() else transferUsd(s.amount.abs(), s.symbol)) ?: continue
         if (s.amount.signum() > 0) { inUsd += usd; ins++ }
         else if (!w.onExchange && usd >= BigDecimal("0.5")) { outUsd += usd; outs++ }
     }
     return PaymentTotals(inUsd, ins, outUsd, outs)
+}
+
+/**
+ * Whether a logged payment only moved money between your own wallets ([logs]: all of them): the other side is one of
+ * them, or (for coins whose entries don't name it, such as Bitcoin) the same transaction and coin is logged the other
+ * way round in another one.
+ */
+internal fun ownMoves(logs: List<Pair<SavedAddress, List<Seen>>>): (SavedAddress, Seen) -> Boolean {
+    val own = logs.mapTo(HashSet()) { accountKey(it.first.address) }
+    fun leg(s: Seen, incoming: Boolean) = s.hash?.let { it.lowercase() + "|" + s.symbol.uppercase() + "|" + s.network + "|" + incoming }
+    val legs = HashMap<String, MutableSet<String>>()
+    for ((w, log) in logs) for (s in log) leg(s, s.amount.signum() > 0)?.let { legs.getOrPut(it) { HashSet() } += accountKey(w.address) }
+    return { w, s ->
+        val me = accountKey(w.address)
+        val other = (if (s.amount.signum() > 0) s.from else s.to)?.let(::accountKey)
+        other != null && other != me && other in own ||
+            leg(s, s.amount.signum() < 0)?.let { legs[it] }?.any { it != me } == true
+    }
 }
 
 /** Two wallets for the same address each log a payment when they notice it: at most this far apart. */

@@ -542,6 +542,7 @@ internal fun MonthsDialog(store: Store, onAlerts: () -> Unit, onDismiss: () -> U
     val monthName = java.time.format.DateTimeFormatter.ofPattern("LLLL yyyy", java.util.Locale.forLanguageTag(I18n.lang))
     BatSheet("Payments by month", onDismiss, primary = if (store.alertsEnabled) null else "Turn on payment alerts", onPrimary = onAlerts) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.m)) {
+                Text("Moves between your own wallets aren't counted.", style = MaterialTheme.typography.bodySmall, color = Muted)
                 rows.forEach { (m, t) ->
                     Column {
                         Text(monthName.format(m).replaceFirstChar { it.uppercase() }, fontWeight = FontWeight.SemiBold, translate = false)
