@@ -161,6 +161,9 @@ enum class ThemeMode(val label: String) { SYSTEM("System"), DIM("Dark"), DARK("O
  */
 internal val ACTIVITY_LOCK = Any()
 
+/** Payment logs as last read, by wallet: the stored text and what is in it. Read again only when the text changed. */
+private val parsedLogs = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Pair<List<Seen>, Boolean>>>()
+
 class Store(context: Context) {
     private val prefs = context.getSharedPreferences("wallet_lookup", Context.MODE_PRIVATE)
     private val appContext: Context = context.applicationContext ?: context
@@ -233,7 +236,8 @@ class Store(context: Context) {
 
     fun loadActivity(address: String): List<Seen> {
         val text = prefs.getString("activity:$address", "[]") ?: "[]"
-        val (list, damaged) = readActivity(text)
+        val (list, damaged) = parsedLogs[address]?.takeIf { it.first == text }?.second
+            ?: readActivity(text).also { parsedLogs[address] = text to it }
         // The entries that can be read stay; the text as it was is put aside before a new payment saves over it.
         if (damaged && prefs.getString("damaged_activity:$address", null) != text) {
             prefs.edit().putString("damaged_activity:$address", text).apply()

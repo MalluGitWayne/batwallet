@@ -25,6 +25,17 @@ class DataSafetyTest {
         assertEquals(null, p.getString("damaged_activity:$w", null))
     }
 
+    @Test fun `a payment log is read once, and again when it changed`() {
+        val s = Store(FakeContext())
+        s.addActivity(w, log(2))
+        val first = s.loadActivity(w)
+        assertTrue(first === s.loadActivity(w))
+        s.addActivity(w, listOf(Seen("USDT", "BSC", BigDecimal(5), 5000L, "0x5")))
+        assertEquals(listOf("0x5", "0x1", "0x2"), s.loadActivity(w).map { it.hash })
+        // Another phone's (or test's) log of the same address is never mixed up with it.
+        assertEquals(emptyList<Seen>(), Store(FakeContext()).loadActivity(w))
+    }
+
     @Test fun `a cut-off payment log keeps its whole entries`() {
         val c = FakeContext(); val s = Store(c)
         s.addActivity(w, log(4))

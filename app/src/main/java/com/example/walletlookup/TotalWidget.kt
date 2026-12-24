@@ -42,11 +42,21 @@ class TotalWidget : AppWidgetProvider() {
         }
 
         /** Redraws every Batwallet widget on the home screen (nothing to do when there is none). */
-        fun refresh(context: Context) = runCatching {
-            val manager = AppWidgetManager.getInstance(context)
-            val ids = manager.getAppWidgetIds(ComponentName(context, TotalWidget::class.java))
-            if (ids.isNotEmpty()) draw(context, manager, ids)
+        fun refresh(context: Context) {
+            // Off the caller's thread (often the main one), and once for several changes in a row.
+            if (waiting.getAndSet(true)) return
+            drawer.execute {
+                waiting.set(false)
+                runCatching {
+                    val manager = AppWidgetManager.getInstance(context)
+                    val ids = manager.getAppWidgetIds(ComponentName(context, TotalWidget::class.java))
+                    if (ids.isNotEmpty()) draw(context, manager, ids)
+                }
+            }
         }
+
+        private val waiting = java.util.concurrent.atomic.AtomicBoolean()
+        private val drawer = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "widget").apply { isDaemon = true } }
 
         private fun draw(context: Context, manager: AppWidgetManager, ids: IntArray) {
             val store = Store(context)

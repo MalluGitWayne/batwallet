@@ -554,9 +554,13 @@ private fun App(
         // A new day starts at midnight, also while the app stays open.
         while (true) { delay(60_000); todayDate = java.time.LocalDate.now() }
     }
-    val receivedToday = remember(recentTx, saved, todayDate) {
+    var receivedToday by remember { mutableStateOf<PaymentTotals?>(null) }
+    LaunchedEffect(recentTx, saved, todayDate) {
         val midnight = todayDate.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-        runCatching { paymentTotals(store, midnight, Long.MAX_VALUE) }.getOrNull()
+        // Not on the main thread: it goes through every wallet's payment log.
+        receivedToday = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching { paymentTotals(store, midnight, Long.MAX_VALUE) }.getOrNull()
+        }
     }
     // Read again when you come back from Settings, where it is switched.
     val alertsOn = remember(tab, todayDate, recentTx) { store.alertsEnabled }
@@ -803,7 +807,7 @@ private fun App(
                 forced || last == null || last.second != balancesOf(w) || now - last.first > 15 * 60_000L
             }
             /** This wallet's payments for Home: its history plus what the alerts saw (exchange sends and dust left out). */
-            fun entries(w: SavedAddress, hist: List<History>): List<Triple<String, String, Transfer>> {
+            suspend fun entries(w: SavedAddress, hist: List<History>) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 val out = mutableListOf<Triple<String, String, Transfer>>()
                 hist.forEach { h -> h.items.filter { it.incoming || !w.onExchange }.forEach { out += Triple(w.address, h.network, it) } }
                 store.loadActivity(w.address).filter { (it.amount.signum() > 0 || !w.onExchange) && !isCoinDust(it.amount, it.symbol) }
@@ -813,7 +817,7 @@ private fun App(
                             incoming, s.amount.abs(), if (incoming) s.from else s.to, s.time, null, s.hash, s.from, s.to, s.symbol,
                         ))
                     }
-                return out
+                out
             }
             /**
              * This wallet's fresh rows, merged with the rest (duplicates once, newest first, 30 kept for "See all").
