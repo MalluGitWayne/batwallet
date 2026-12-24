@@ -386,13 +386,13 @@ object Alerts {
 
     /**
      * The transfer behind a balance change: same network, coin, direction and exact amount, made up to 2 hours before
-     * it was noticed (or just after), and not already used for another entry ([taken] transaction IDs).
+     * it was noticed (or just after), and not already used for another entry ([taken], see [legOf]).
      */
     private fun matchTransfer(recent: List<Pair<String, Transfer>>, sym: String, net: String, diff: BigDecimal,
                               noticed: Long, taken: Set<String>): Transfer? =
         recent.firstOrNull { (n, t) ->
             n == net && t.symbol.equals(sym, true) && t.incoming == (diff.signum() > 0) &&
-                t.amount.compareTo(diff.abs()) == 0 && (t.hash == null || t.hash !in taken) &&
+                t.amount.compareTo(diff.abs()) == 0 && (t.hash == null || legOf(t) !in taken) &&
                 (t.time <= 0 || t.time in noticed - 2 * 3_600_000L..noticed + 10 * 60_000L)
         }?.second
 
@@ -461,7 +461,7 @@ object Alerts {
         } catch (_: Exception) {
             emptyList()
         }
-        val taken = acts.mapNotNull { it.hash }.toMutableSet()
+        val taken = acts.mapNotNull(::legOf).toMutableSet()
         var changed = false
         var searches = 0
         // There wasn't time left to search an entry that needed it: this run wasn't a real turn for the wallet.
@@ -472,7 +472,7 @@ object Alerts {
         try {
             for ((i, s) in acts.withIndex()) {
                 if (s.hash != null || now - s.time >= detailsWindowMs(s.symbol)) continue
-                val near = recent.filter { (n, t) -> n == s.network && t.symbol.equals(s.symbol, true) && (t.hash == null || t.hash !in taken) }
+                val near = recent.filter { (n, t) -> n == s.network && t.symbol.equals(s.symbol, true) && (t.hash == null || legOf(t) !in taken) }
                 // Recent history first; then a search of the blocks around that time (a few per run).
                 // Each entry gets a block search at most every 10 minutes, so ones that can't be found yet don't use up
                 // the turns of the others (it used to always retry the newest three, and older ones never got a turn).
@@ -492,11 +492,11 @@ object Alerts {
                         } catch (_: Exception) {
                             emptyList()
                         }
-                        found = hits.filter { it.hash == null || it.hash !in taken }
+                        found = hits.filter { it.hash == null || legOf(it) !in taken }
                     }
                 }
                 if (found.isEmpty()) continue
-                found.forEach { t -> t.hash?.let { taken += it } }
+                found.forEach { t -> legOf(t)?.let { taken += it } }
                 changed = true
                 out[i] = found.map { t -> seenOf(s.symbol, s.network, t, s.time) }
             }
@@ -637,17 +637,17 @@ object Alerts {
                 } catch (_: Exception) {
                     emptyList()
                 }
-                val taken = store.loadActivity(w.address).mapNotNull { it.hash }.toMutableSet()
+                val taken = store.loadActivity(w.address).mapNotNull(::legOf).toMutableSet()
                 val matches = changes.associate { (key, diff) ->
                     val (sym, net) = key.split("|", limit = 2)
-                    key to matchTransfer(recent, sym, net, diff, now, taken)?.also { m -> m.hash?.let { taken += it } }
+                    key to matchTransfer(recent, sym, net, diff, now, taken)?.also { m -> legOf(m)?.let { taken += it } }
                 }
                 // Several transfers between two checks show up as one net change (+100.01 and −130 as −29.99): record
                 // the actual transfers instead of a payment that never happened.
                 val parts = changes.filter { matches[it.first] == null }.associate { (key, diff) ->
                     val (sym, net) = key.split("|", limit = 2)
-                    key to pickTransfers(recent.filter { (n, t) -> n == net && t.symbol.equals(sym, true) && (t.hash == null || t.hash !in taken) }
-                        .map { it.second }, diff, now, since).also { list -> list.forEach { t -> t.hash?.let { taken += it } } }
+                    key to pickTransfers(recent.filter { (n, t) -> n == net && t.symbol.equals(sym, true) && (t.hash == null || legOf(t) !in taken) }
+                        .map { it.second }, diff, now, since).also { list -> list.forEach { t -> legOf(t)?.let { taken += it } } }
                 }.filterValues { it.isNotEmpty() }
                 // Coins (BNB, ETH, POL): not in transfer logs, so trace them now, while the node still has the balances.
                 val coins = changes.filter { (key, _) ->
@@ -814,6 +814,15 @@ internal fun balanceChanges(old: Map<String, BigDecimal>, fresh: Map<String, Big
         val diff = now - (old[key] ?: return@mapNotNull null)
         if (diff.signum() == 0) null else key to diff
     }
+
+/**
+ * One movement within a transaction. A swap has two (USDT out, USDC in) and a batch several, all with the same
+ * transaction ID, so the coin, direction and amount belong to it as well. Null without an ID.
+ */
+private fun legOf(hash: String?, symbol: String, signed: BigDecimal): String? =
+    hash?.let { it.lowercase() + "|" + symbol.uppercase() + "|" + signed.stripTrailingZeros().toPlainString() }
+internal fun legOf(t: Transfer): String? = legOf(t.hash, t.symbol, if (t.incoming) t.amount else t.amount.negate())
+internal fun legOf(s: Seen): String? = legOf(s.hash, s.symbol, s.amount)
 
 /** The balances of a wallet's old starting point [snap] that an older version read wrongly (see [Store.toRenew]). */
 internal fun renewKeys(address: String, snap: Map<String, BigDecimal>): List<String> = buildList {

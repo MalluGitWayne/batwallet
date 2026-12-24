@@ -106,6 +106,15 @@ class AlertEngineTest {
         assertEquals(listOf("-70 USDT"), log(w2))
     }
 
+    @Test fun `both sides of a swap get their details`() {
+        val (a, w) = wallet(); chain[a] = Held("100"); check()
+        chain[a] = Held("50", usdc = "49.9", bnb = "0.9999")
+        transfers[a] = JSONArray().put(transfer("0xswap", usdt, a, shop, "50")).put(transfer("0xswap", usdc, shop, a, "49.9"))
+        check()
+        assertEquals(mapOf("USDT" to "0xswap", "USDC" to "0xswap"), s.loadActivity(w).associate { it.symbol to it.hash })
+        assertEquals(shop, s.loadActivity(w).single { it.symbol == "USDC" }.from)
+    }
+
     // ----- Tron without TRX -----
     private val tron = "TGSNahJvAdh86aR5pdcxiep1mBWSRK3HHL"
     private fun tronAnswers(sun: () -> Long?): (String, String) -> Pair<Int, String> = { u, b -> when {
