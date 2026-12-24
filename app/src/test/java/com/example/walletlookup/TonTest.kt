@@ -71,7 +71,8 @@ class TonTest {
             JSONArray().put(JSONObject().put("status", "ok").put("JettonTransfer", JSONObject().put("amount", "$amount")
                 .put("jetton", JSONObject().put("address", USDT_TON_RAW)).put("sender", JSONObject().put("address", from)).put("recipient", JSONObject().put("address", to)))))
         events = JSONArray().put(paid(raws[0], 1_000_000, "h1")).put(paid(raws[4], 3_000_000, "h2"))
-        Thread.sleep(8_100) // the next check is later than the answers are kept
+        // Later than the answers are kept.
+        (Class.forName("com.example.walletlookup.LookupKt").getDeclaredField("tonStates").apply { isAccessible = true }.get(null) as MutableMap<*, *>).clear()
         check()
         assertEquals(listOf("1 USDT"), log(saved[0]))
         assertEquals(listOf("3 USDT"), log(saved[4]))

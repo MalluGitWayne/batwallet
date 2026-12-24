@@ -115,6 +115,25 @@ class AlertEngineTest {
         assertEquals(shop, s.loadActivity(w).single { it.symbol == "USDC" }.from)
     }
 
+    @Test fun `a network that was down at the first check is still known after a restart`() {
+        val a = address(); chain[a] = Held("0")
+        s.saveAddresses(listOf(SavedAddress("All", a))); check() // only BSC answers
+        // Kept in the phone's storage, nowhere else.
+        assertTrue("Ethereum" in c.getSharedPreferences("alerts", 0).getString("missing:$a", "")!!.split("|"))
+        // The app itself read 100 USDT on Ethereum since; 50 more came in before the next check.
+        s.saveCache(a, Cached(listOf(ChainResult("Ethereum", usdt = BigDecimal(100), nativeSym = "ETH", active = true)), System.currentTimeMillis()))
+        Fake.answer = { u, b -> if ("ethereum-rpc" in u && b.startsWith("[")) {
+            val arr = JSONArray(b); val out = JSONArray()
+            for (i in 0 until arr.length()) { val id = arr.getJSONObject(i).getInt("id"); out.put(JSONObject().put("id", id).put("result", if (id == 10) "0x" + 150_000_000L.toString(16) else "0x0")) }
+            200 to out.toString()
+        } else normal(u, b) }
+        check()
+        assertEquals(listOf("50 USDT"), log(a))
+        assertTrue("Ethereum" !in c.getSharedPreferences("alerts", 0).getString("missing:$a", "")!!.split("|"))
+        s.saveAddresses(emptyList()); val (b, _) = wallet(); chain[b] = Held("1"); check(); check()
+        assertEquals(null, c.getSharedPreferences("alerts", 0).getString("missing:$a", null))
+    }
+
     // ----- Tron without TRX -----
     private val tron = "TGSNahJvAdh86aR5pdcxiep1mBWSRK3HHL"
     private fun tronAnswers(sun: () -> Long?): (String, String) -> Pair<Int, String> = { u, b -> when {

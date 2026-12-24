@@ -150,7 +150,7 @@ object Alerts {
         if (before != null) {
             store.clearSnapshots()
             val alerts = context.getSharedPreferences("alerts", Context.MODE_PRIVATE)
-            alerts.edit().apply { alerts.all.keys.filter { it.startsWith("checked:") }.forEach { remove(it) } }.apply()
+            alerts.edit().apply { alerts.all.keys.filter { k -> PER_WALLET.any { k.startsWith(it) } }.forEach { remove(it) } }.apply()
         }
         store.deviceId = id
     }
@@ -356,6 +356,8 @@ object Alerts {
     /** Still in your saved list: a wallet deleted while a check was running gets nothing written back. */
     private fun stillSaved(store: Store, address: String) = store.loadAddresses().any { it.address == address }
 
+    /** What the "alerts" file keeps per wallet, by the start of its key. */
+    private val PER_WALLET = listOf("checked:", "missing:")
     private val lastFill = java.util.concurrent.ConcurrentHashMap<String, Long>()
     /**
      * One fill at a time. Home's resolve and a background check can fill the same wallet at once; each would save
@@ -366,8 +368,16 @@ object Alerts {
     /** Payments to one wallet within 2 minutes: when the first came, the last 5 lines, how many, and whether one was big. */
     private class Burst(val start: Long, val lines: List<Pair<String, String>>, val count: Int, val big: Boolean)
     private val burst = java.util.concurrent.ConcurrentHashMap<String, Burst>()
-    /** Networks that haven't answered since a wallet's first check, and when that check was: still without starting balances. */
-    private val missing = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Set<String>>>()
+    /** Networks that haven't answered since a wallet's first check, and when that check was: still without starting balances. Kept on the phone, so a restart doesn't forget them. */
+    private fun missingOf(alerts: android.content.SharedPreferences, address: String): Pair<Long, Set<String>>? {
+        val parts = alerts.getString("missing:$address", null)?.split("|") ?: return null
+        return (parts[0].toLongOrNull() ?: return null) to parts.drop(1).toSet()
+    }
+    private fun setMissing(alerts: android.content.SharedPreferences, address: String, since: Long, networks: Set<String>) {
+        val key = "missing:$address"
+        if (networks.isNotEmpty()) alerts.edit().putString(key, (listOf(since.toString()) + networks).joinToString("|")).apply()
+        else if (alerts.contains(key)) alerts.edit().remove(key).apply()
+    }
     /** Balance changes just notified about, by account: the wallet and when (see [alreadyNotified]). */
     private val notified = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
 
@@ -545,7 +555,7 @@ object Alerts {
             val used = if (full) null else store.loadCache(w.address)?.results
                 ?.filter { it.active && it.error == null }?.map { it.network }?.toSet()?.ifEmpty { null }
             val saved0 = store.loadSnapshot(w.address)
-            val waiting = missing[w.address]
+            val waiting = missingOf(checkedPrefs, w.address)
             // When those balances were last looked at: a change is everything since then (see pickTransfers). That is
             // the last check that found them unchanged, or the last change; a quiet wallet's last change can be days
             // back, and transfers from then are not new.
@@ -567,7 +577,7 @@ object Alerts {
             if (saved0 == null) {
                 // First check: just remember the starting balances, and which networks still owe theirs.
                 if (stillSaved(store, w.address)) store.saveSnapshot(w.address, fresh)
-                if (read.failed.isEmpty()) missing.remove(w.address) else missing[w.address] = runAt to read.failed
+                setMissing(checkedPrefs, w.address, runAt, read.failed)
                 continue
             }
             // Balances an older version read wrongly: today's is the starting point, once (see [Store.toRenew]).
@@ -583,7 +593,7 @@ object Alerts {
                 store.loadCache(w.address)?.takeIf { it.time >= waiting.first - 60_000L }?.results.orEmpty())
             if (waiting != null) {
                 val left = waiting.second.filter { n -> fresh.keys.none { it.substringAfter("|") == n } }.toSet()
-                if (left.isEmpty()) missing.remove(w.address) else missing[w.address] = waiting.first to left
+                if (left != waiting.second) setMissing(checkedPrefs, w.address, waiting.first, left)
             }
             // A lower balance (or any change right after another) can be one node running behind: ask again at once.
             val moved = balanceChanges(old, fresh)
@@ -791,8 +801,8 @@ object Alerts {
         if (checkedNow.isNotEmpty()) {
             val edit = checkedPrefs.edit()
             checkedNow.forEach { edit.putLong("checked:$it", runAt) }
-            val live = wallets.mapTo(HashSet()) { "checked:" + it.address }
-            checkedPrefs.all.keys.filter { it.startsWith("checked:") && it !in live }.forEach { edit.remove(it) }
+            val live = wallets.mapTo(HashSet()) { it.address }
+            checkedPrefs.all.keys.filter { k -> PER_WALLET.any { k.startsWith(it) && k.removePrefix(it) !in live } }.forEach { edit.remove(it) }
             edit.apply()
         }
         // Missing details (sender, transaction ID) are searched for only now, after every wallet was checked and
