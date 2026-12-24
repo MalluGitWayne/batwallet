@@ -318,8 +318,7 @@ fun HistoryScreen(
                             }
                             // A network that failed keeps the transfers already shown, with the error (and Retry) on top.
                             h.forEach { n2 ->
-                                val old = data?.firstOrNull { it.network == n2.network }
-                                fresh[n2.network] = if (n2.error != null && old != null && old.items.isNotEmpty()) old.copy(error = n2.error) else n2
+                                fresh[n2.network] = keepShown(n2, data)
                             }
                             // Fresh networks replace their old copy; the rest stay until theirs arrive.
                             data = (data.orEmpty().filter { it.network !in fresh.keys } + fresh.values)
@@ -328,7 +327,7 @@ fun HistoryScreen(
                     }
                 }
             } else {
-                data = history(address, networks, limit)
+                data = history(address, networks, limit).map { keepShown(it, data) }
             }
             data?.let { HistoryCache.save(address, it) }
         } catch (e: CancellationException) {

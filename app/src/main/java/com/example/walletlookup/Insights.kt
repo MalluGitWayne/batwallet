@@ -424,6 +424,10 @@ private fun logWindow(c: EvmHist, a: String, time: Long, back: Long, token: Stri
  */
 private fun isDust(t: Transfer) = t.symbol.startsWith("USD") && t.amount < java.math.BigDecimal("0.01")
 
+/** [new], or when it failed, the payments [shown] for that network until now with its error on top. */
+internal fun keepShown(new: History, shown: List<History>?): History =
+    shown?.firstOrNull { new.error != null && it.network == new.network && it.items.isNotEmpty() }?.copy(error = new.error) ?: new
+
 private suspend fun historyRaw(raw: String, networks0: Set<String>?): List<History> = withContext(Dispatchers.IO) {
     val a = rawAddress(raw)
     val networks = netOf(raw)?.let { setOf(it) } ?: networks0
