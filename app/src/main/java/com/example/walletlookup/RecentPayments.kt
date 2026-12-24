@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.first
 
 /**
  * Recent payments, newest first, at most 30. The same payment from history and from an alert is kept once: by
- * transaction ID when both have one, else same wallet, direction, coin and amount within an hour (the history one wins).
+ * transaction ID and amount when both have an ID, else same wallet, direction, coin and amount within an hour (the history one wins).
  */
 internal fun mergeRecent(all: List<Triple<String, String, Transfer>>): List<Triple<String, String, Transfer>> {
     val unique = mutableListOf<Triple<String, String, Transfer>>()
@@ -17,10 +17,18 @@ internal fun mergeRecent(all: List<Triple<String, String, Transfer>>): List<Trip
     val claimed = HashSet<Int>()
     for (x in all.sortedByDescending { it.third.txUrl != null }) {
         val t = x.third
+        fun sameTx(u: Transfer) = t.hash != null && u.hash.equals(t.hash, true)
+        // An alert's amount can be the change with the fee in it: with no transfer of exactly that amount in its
+        // transaction, it belongs to the one history lists there.
+        val exact = unique.any { (w, _, u) ->
+            w == x.first && u.incoming == t.incoming && u.symbol == t.symbol && sameTx(u) && u.amount.compareTo(t.amount) == 0
+        }
         val dup = unique.indices.firstOrNull { i ->
             val (w, _, u) = unique[i]
             w == x.first && u.incoming == t.incoming && u.symbol == t.symbol && when {
-                t.hash != null && u.hash != null -> u.hash.equals(t.hash, true)
+                // One transaction can pay twice (a batch payout): other amounts are other payments.
+                t.hash != null && u.hash != null -> sameTx(u) &&
+                    (u.amount.compareTo(t.amount) == 0 || !exact && t.txUrl == null && u.txUrl != null)
                 u.amount.compareTo(t.amount) != 0 -> false
                 // Both without an ID: two log entries, so two payments, unless it's the very same entry again.
                 t.hash == null && u.hash == null -> t.time == u.time
