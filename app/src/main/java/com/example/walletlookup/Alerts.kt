@@ -274,6 +274,30 @@ object Alerts {
     fun canNotify(context: Context) = Build.VERSION.SDK_INT < 33 ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
+    /**
+     * The notifications in use that Android blocks (their names in its settings): switched off for the whole app, or
+     * only that kind. Alerts then look switched on here and never show.
+     */
+    fun blockedByAndroid(context: Context, store: Store = Store(context)): List<String> {
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return emptyList()
+        val used = buildList {
+            if (store.alertsEnabled) {
+                add(CHANNEL to "Payments")
+                if (store.bigPayment > 0) add(BIG_CHANNEL to "Big payments")
+                if (store.quietHours || store.loadAddresses().any { it.silent }) add(QUIET_CHANNEL to "Silent payments")
+            }
+            if (store.dailySummary) add(SUMMARY_CHANNEL to "Daily summary")
+        }
+        val all = !nm.areNotificationsEnabled()
+        return used.filter { (id, _) -> all || nm.getNotificationChannel(id)?.importance == NotificationManager.IMPORTANCE_NONE }.map { it.second }
+    }
+
+    /** Android's own notification settings for Batwallet. */
+    fun notificationSettings(context: Context): Intent =
+        Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
     fun ignoresBatteryLimits(context: Context) =
         context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
 

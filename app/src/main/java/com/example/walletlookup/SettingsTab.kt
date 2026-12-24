@@ -223,12 +223,18 @@ internal fun SettingsTab(
     var daily by remember { mutableStateOf(store.dailySummary) }
     var crash by remember { mutableStateOf(BatApp.lastCrash(context)) }
     var batteryOk by remember { mutableStateOf(Alerts.ignoresBatteryLimits(context)) }
+    // Notifications Android itself blocks, though they're on here.
+    var blocked by remember { mutableStateOf(Alerts.blockedByAndroid(context, store)) }
+    LaunchedEffect(alerts, daily) { blocked = Alerts.blockedByAndroid(context, store) }
 
     // Re-check the battery setting when coming back from the system screen.
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) batteryOk = Alerts.ignoresBatteryLimits(context)
+            if (event == Lifecycle.Event.ON_RESUME) {
+                batteryOk = Alerts.ignoresBatteryLimits(context)
+                blocked = Alerts.blockedByAndroid(context, store)
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -303,9 +309,17 @@ internal fun SettingsTab(
         SettingsSection("Alerts & security") {
         SettingGroup(
             "Notifications",
-            if (!alerts) tr("Off") else tr(if (instant) "Instant" else "Battery saver") + (if (daily) " · " + tr("Daily summary") else ""),
+            if (blocked.isNotEmpty()) tr("Blocked by Android") else if (!alerts) tr("Off") else tr(if (instant) "Instant" else "Battery saver") + (if (daily) " · " + tr("Daily summary") else ""),
             shown == "alerts", { toggle("alerts") },
         ) {
+            if (blocked.isNotEmpty()) {
+                Text(tr("Android blocks these notifications, so they never show:") + " " + blocked.joinToString(", ") { tr(it) },
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, translate = false,
+                    modifier = Modifier.padding(start = 4.dp, top = 6.dp))
+                TextButton(onClick = { runCatching { context.startActivity(Alerts.notificationSettings(context)) } }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                    Text("Allow them in Android's settings")
+                }
+            }
             SwitchRow("Payment alerts", null, alerts) { on ->
                 if (on && Build.VERSION.SDK_INT >= 33 && !Alerts.canNotify(context)) {
                     askPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
