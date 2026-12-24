@@ -423,27 +423,18 @@ private fun solanaTransfer(a: String, sig: String): Transfer? {
 private const val PLORER_MAX = 50
 
 /**
- * Ethplorer / Binplorer requests, spaced out: the free key allows about 2 a second and answers 429 beyond that
- * (two at once already trips it). Two retries, after longer pauses, when it does.
+ * Ethplorer / Binplorer requests, spaced out: the free key allows 2 a second (two at once already trips it), 20 a
+ * minute, 100 an hour and 1,000 a day, and answers 429 beyond that. Two retries, after longer pauses, when it does.
  */
 private object PlorerGate {
-    private const val GAP_MS = 600L
-    private var nextSlot = 0L
+    private val pace = Pace(600, 20 to 61_000L, 95 to Pace.HOUR_MS, 950 to 24 * Pace.HOUR_MS)
 
     /** [http]'s error for status 429 reads "Rate limited…" (no number); the API can also say it in a 200 answer. */
     private fun limited(e: IOException) = e.message.orEmpty().let { it.contains("429") || it.contains("limit", true) }
 
     fun get(url: String): String {
         for (attempt in 0..2) {
-            // Each request books the next free slot; the wait happens outside the lock, so others only queue for
-            // their own slot.
-            val wait = synchronized(this) {
-                val now = System.currentTimeMillis()
-                val slot = maxOf(now, nextSlot)
-                nextSlot = slot + GAP_MS
-                slot - now
-            }
-            if (wait > 0) Thread.sleep(wait)
+            try { pace.waitTurn() } catch (_: IOException) { throw IOException("HTTP 429 Rate limited") }
             // A retry only when the work this belongs to still has the time for its pause.
             val pause = 1_500L * (attempt + 1)
             val retry = attempt < 2 && requestTimeLeft() > pause + 2_000

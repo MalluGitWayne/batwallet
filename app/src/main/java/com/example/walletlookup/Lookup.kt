@@ -305,7 +305,7 @@ suspend fun lookup(
             }.getOrElse { blockcypher("Litecoin", "ltc", "LTC", "litecoin", a) }
         })
         AddrType.DOGECOIN -> listOf(job("Dogecoin") {
-            blockcypher("Dogecoin", "doge", "DOGE", "dogecoin", a)
+            dogecoin(a)
         })
         AddrType.TRON -> listOf(job("Tron") { tron(a) })
         AddrType.SOLANA -> listOf(job("Solana") { solana(a) })
@@ -532,6 +532,22 @@ private fun bch(a: String): ChainResult {
             "Transactions" to txs.toString(),
         ),
         activity = txs > 0)
+}
+
+/** Dogecoin answers by address: when, and the balances or the error. */
+private val dogeAnswers = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Result<ChainResult>>>()
+
+/**
+ * BlockCypher is the only free Dogecoin source and allows 100 requests an hour. One answer is used for 2 minutes, and
+ * with more than two Dogecoin wallets for as many minutes as there are: at most 60 an hour, the rest is for history.
+ */
+private fun dogecoin(a: String): ChainResult {
+    val now = System.currentTimeMillis()
+    val wallets = dogeAnswers.values.count { now - it.first < Pace.HOUR_MS } + if (dogeAnswers.containsKey(a)) 0 else 1
+    dogeAnswers[a]?.takeIf { !freshOnly() && now - it.first < maxOf(2, wallets) * 60_000L }?.let { return it.second.getOrThrow() }
+    val answer = runCatching { blockcypher("Dogecoin", "doge", "DOGE", "dogecoin", a) }
+    if (answer.exceptionOrNull() !is OutOfTime) dogeAnswers[a] = now to answer
+    return answer.getOrThrow()
 }
 
 private fun blockcypher(name: String, coin: String, sym: String, gecko: String, a: String): ChainResult {
@@ -1204,28 +1220,47 @@ suspend fun dayChange(results: List<ChainResult>): DayChange? = withContext(Disp
 // ===================== Helpers =====================
 
 /**
- * Keeps requests to one free service within its limit: at least [gapMs] apart. Each request books the next free slot
- * and waits for it; when that would take longer than the work has time for, it fails at once, without a request.
+ * Keeps requests to one free service within its limits: at least [gapMs] apart, and at most so many ([limits]) in a
+ * stretch of time (millis). Each request books the next free slot and waits for it; when that would take longer than
+ * the work has time for, it fails at once, without a request. Of an hour's or a day's requests a quarter is kept for
+ * the payment checks, so opening the app many times can't use them up.
  */
-internal class Pace(private val gapMs: Long) {
+internal class Pace(private val gapMs: Long, private vararg val limits: Pair<Int, Long>) {
     private var next = 0L
+    private val booked = ArrayDeque<Long>()
 
     fun waitTurn() {
         val wait = synchronized(this) {
             val now = System.currentTimeMillis()
-            val slot = maxOf(now, next)
+            val longest = limits.maxOfOrNull { it.second } ?: 0L
+            while (booked.isNotEmpty() && booked.first() <= now - longest) booked.removeFirst()
+            var slot = maxOf(now, next)
+            for ((count, span) in limits) {
+                val mine = if (span >= HOUR_MS && currentRequestBudget() == null) count * 3 / 4 else count
+                if (booked.size >= mine) slot = maxOf(slot, booked[booked.size - mine] + span)
+            }
             if (slot - now > minOf(requestTimeLeft(now) - 500, MAX_WAIT_MS)) throw IOException("Rate limited by the API, try again in a minute")
             next = slot + gapMs
+            if (limits.isNotEmpty()) booked += slot
             slot - now
         }
         if (wait > 0) Thread.sleep(wait)
     }
 
-    private companion object { const val MAX_WAIT_MS = 30_000L }
+    companion object {
+        private const val MAX_WAIT_MS = 30_000L
+        const val HOUR_MS = 3_600_000L
+    }
 }
 
-/** The free limits without a key, from the services' own pages: tonapi 1 request per 4 seconds, toncenter 1 per second. */
-private val PACES = mapOf("https://tonapi.io/" to Pace(4_200), "https://toncenter.com/" to Pace(1_100))
+/**
+ * The free limits without a key, from the services' own pages, with a little room: tonapi 1 request per 4 seconds,
+ * toncenter 1 per second, BlockCypher 3 per second and 100 an hour.
+ */
+private val PACES = mapOf(
+    "https://tonapi.io/" to Pace(4_200), "https://toncenter.com/" to Pace(1_100),
+    "https://api.blockcypher.com/" to Pace(400, 95 to Pace.HOUR_MS),
+)
 
 internal fun http(url: String, body: String? = null, headers: Map<String, String> = emptyMap()): String {
     val tron = url.startsWith("https://api.trongrid.io/")

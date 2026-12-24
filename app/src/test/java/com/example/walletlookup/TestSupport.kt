@@ -81,3 +81,11 @@ object Fake {
         })
     }
 }
+
+/** Forgets which requests were made: the tests' services have no limits of their own, and a test shouldn't wait for them. */
+internal fun forgetPaces() {
+    fun field(o: Any, name: String) = o.javaClass.getDeclaredField(name).apply { isAccessible = true }
+    val gate = Class.forName("com.example.walletlookup.PlorerGate").let { c -> c.getDeclaredField("INSTANCE").apply { isAccessible = true }.get(null) }
+    val paces = (Class.forName("com.example.walletlookup.LookupKt").getDeclaredField("PACES").apply { isAccessible = true }.get(null) as Map<*, *>).values.filterNotNull()
+    for (p in paces + field(gate, "pace").get(gate)) { field(p, "next").setLong(p, 0L); (field(p, "booked").get(p) as MutableCollection<*>).clear() }
+}

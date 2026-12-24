@@ -56,6 +56,7 @@ class AlertEngineTest {
         // "The app is on screen": payments are logged, no notification has to be built.
         Alerts.appResumed = true; Alerts.appUnlocked = true
         Fake.answer = normal
+        forgetPaces()
     }
     @After fun off() { Alerts.appResumed = false; Alerts.appUnlocked = false; Fake.answer = { u, _ -> 500 to "no fake for $u" } }
 
