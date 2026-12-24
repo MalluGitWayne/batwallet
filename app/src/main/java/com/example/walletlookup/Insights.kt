@@ -830,8 +830,10 @@ private fun tronHistory(a: String): History {
     val asked = minOf(historyLimit, 200) // TronGrid's maximum
     val j = JSONObject(http("https://api.trongrid.io/v1/accounts/$a/transactions/trc20?limit=$asked&contract_address=$USDT_TRC20"))
     val arr = j.optJSONArray("data") ?: JSONArray()
-    val items = (0 until arr.length()).map { i ->
+    val items = (0 until arr.length()).mapNotNull { i ->
         val o = arr.getJSONObject(i)
+        // Approvals are listed too, often for billions: a permission, not money moved.
+        if (o.optString("type", "Transfer") != "Transfer") return@mapNotNull null
         val incoming = o.getString("to") == a
         Transfer(
             incoming,
@@ -842,7 +844,7 @@ private fun tronHistory(a: String): History {
             o.getString("transaction_id"), o.getString("from"), o.getString("to"),
         )
     }
-    val usdt = sourcePage(items, arr.length(), asked, items.minOfOrNull { it.time } ?: 0L, 200)
+    val usdt = sourcePage(items, arr.length(), asked, (0 until arr.length()).minOfOrNull { arr.getJSONObject(it).optLong("block_timestamp") } ?: 0L, 200)
     // Plain TRX transfers too, over the same stretch of time, so coin payments show alongside USDT (tiny amounts
     // are poisoning spam, left out).
     val coins = runCatching { tronCoinPage(a, if (usdt.bounded) usdt.reach else 0L, System.currentTimeMillis()) }.getOrNull()
