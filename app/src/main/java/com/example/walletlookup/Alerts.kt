@@ -819,6 +819,8 @@ internal fun balanceChanges(old: Map<String, BigDecimal>, fresh: Map<String, Big
 internal fun renewKeys(address: String, snap: Map<String, BigDecimal>): List<String> = buildList {
     // Tron: USDT on an address without TRX read as 0.
     if (snap["USDT|Tron"]?.signum() == 0 && snap["TRX|Tron"]?.signum() == 0) add("USDT|Tron")
+    // Optimism: only the older of its two USDT contracts was counted.
+    if ("USDT|Optimism" in snap) add("USDT|Optimism")
 }
 
 /**

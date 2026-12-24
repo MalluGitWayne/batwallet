@@ -415,7 +415,10 @@ internal val EVM_CHAINS = listOf(
         Token("USDC (Arbitrum)", "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", 6),
     )),
     EvmChain("Optimism", listOf("https://optimism-rpc.publicnode.com", "https://mainnet.optimism.io"), "ETH", "ethereum", "https://optimistic.etherscan.io/address/", listOf(
+        // Two USDT contracts, shown as one amount: the older bridged one and USDT0, which replaced it
+        // (address from docs.usdt0.to, Deployments).
         Token("USDT (Optimism)", "0x94b008aA00579c1307B0EF2c499aD98a8ce58e58", 6),
+        Token("USDT (Optimism)", "0x01bFF41798a0BcF287b996046Ca68b395DbC1071", 6),
         Token("USDC (Optimism)", "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85", 6),
     )),
     EvmChain("Base", listOf("https://base-rpc.publicnode.com", "https://mainnet.base.org"), "ETH", "ethereum", "https://basescan.org/address/", listOf(
@@ -466,6 +469,7 @@ private fun evm(c: EvmChain, a: String): ChainResult {
             // A refused token call must fail this network, not read as "0 USDT": the alerts would then see every
             // USDT the wallet holds as sent, and received again on the next check.
             val stables = c.tokens.mapIndexed { i, t -> t.symbol to amount(hex(10 + i), t.decimals) }
+                .groupBy({ it.first }, { it.second }).map { (label, held) -> label to held.reduce(BigDecimal::add) }
             val nonce = hex(2)
             val native = amount(hex(1), 18)
             return build(

@@ -156,6 +156,45 @@ class AlertEngineTest {
         assertEquals(listOf("50 USDT"), log(w))
     }
 
+    // ----- Optimism's two USDT contracts -----
+    private val opOld = "0x94b008aa00579c1307b0ef2c499ad98a8ce58e58"
+    private val opNew = "0x01bff41798a0bcf287b996046ca68b395dbc1071"
+
+    @Test fun `optimism's newer usdt counts, is no payment after the update, and alerts from then on`() {
+        val a = address(); val w = "$a@Optimism"
+        s.saveAddresses(listOf(SavedAddress("O", w)))
+        s.saveSnapshot(w, mapOf("USDT|Optimism" to BigDecimal(10), "USDC|Optimism" to BigDecimal(3), "ETH|Optimism" to BigDecimal.ONE))
+        var new = 40L; var usdc = 3L; val sent = JSONArray()
+        Fake.answer = { u, b -> when {
+            "optimism" in u && b.startsWith("[") -> {
+                val arr = JSONArray(b); val out = JSONArray()
+                for (i in 0 until arr.length()) {
+                    val q = arr.getJSONObject(i); val to = (q.getJSONArray("params").get(0) as? JSONObject)?.getString("to")?.lowercase()
+                    fun six(v: Long) = "0x" + (v * 1_000_000).toString(16)
+                    out.put(JSONObject().put("id", q.getInt("id")).put("result", when (to) {
+                        null -> if (q.getInt("id") == 1) wei("1") else "0x5"
+                        opOld -> six(10); opNew -> six(new); else -> six(usdc)
+                    }))
+                }
+                200 to out.toString()
+            }
+            "optimism.blockscout.com" in u && "token=$opNew" in u.lowercase() -> 200 to JSONObject().put("items", sent).toString()
+            "optimism.blockscout.com" in u -> 200 to """{"items":[]}"""
+            else -> normal(u, b)
+        } }
+        val shown = runBlocking { lookup(w, AddrType.EVM, withPrices = false).single() }
+        assertEquals("50.00", shown.rows.single { it.first == "USDT (Optimism)" }.second)
+        // First check after the update: the 40 were there all along; a USDC payment made meanwhile still counts.
+        usdc = 5; check()
+        assertEquals(listOf("2 USDC"), log(w))
+        new = 41
+        sent.put(JSONObject().put("from", JSONObject().put("hash", shop)).put("to", JSONObject().put("hash", a)).put("total", JSONObject().put("value", "1000000").put("decimals", "6"))
+            .put("transaction_hash", "0xop").put("timestamp", java.time.Instant.now().toString()))
+        check(); check()
+        assertEquals(listOf("1 USDT", "2 USDC"), log(w))
+        assertEquals(listOf("0xop", shop), s.loadActivity(w).first().let { listOf(it.hash, it.from) })
+    }
+
     @Test fun `which of three readings counts`() {
         fun b(v: Int) = BigDecimal(v)
         assertEquals(b(0), believe(b(0), b(0)) { error("not asked") })
