@@ -133,11 +133,16 @@ private fun qrCard(context: Context, name: String?, network: String, raw: String
     c.drawText("Batwallet", w / 2f, h - 105f, brand)
 
     val dir = File(context.cacheDir, "share").apply { mkdirs() }
+    cleanShared(dir)
     // A new name each time: sharing a second card before the first app read its picture can't swap them.
-    dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 3_600_000L }?.forEach { it.delete() }
     val file = File(dir, "wallet-qr-${System.currentTimeMillis()}.png")
     file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     return file
+}
+
+/** Deletes shared cards and history files over an hour old: the app they went to has read them by then. */
+internal fun cleanShared(dir: File) {
+    dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 3_600_000L }?.forEach { it.delete() }
 }
 
 /** Square QR with high error correction, so a logo can sit in the middle and it still scans. */
@@ -169,6 +174,7 @@ fun shareHistoryCsv(context: Context, name: String?, address: String, history: L
         }
     }
     val dir = File(context.cacheDir, "share").apply { mkdirs() }
+    cleanShared(dir)
     // Letters of any script (a Russian or Hindi name stays readable), else the address's start.
     val safeName = (name ?: "").replace(Regex("[^\\p{L}\\p{M}\\p{N}_-]+"), "_").trim('_').take(40)
         .ifEmpty { rawAddress(address).take(10).replace(Regex("[^A-Za-z0-9_-]"), "_") }

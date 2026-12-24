@@ -447,8 +447,17 @@ class Store(context: Context) {
         get() = prefs.getBoolean("lock_screen_off", true)
         set(v) = prefs.edit().putBoolean("lock_screen_off", v).apply()
 
-    /** Forget everything stored about a deleted wallet (balances, alert baseline, payment log, saved history). */
-    fun forget(address: String) {
+    /**
+     * Forget everything stored about a deleted wallet (balances, alert baseline, payment log, saved history, and your
+     * notes on its transactions). [moved]: payments that go on under another address, which keep their notes.
+     */
+    fun forget(address: String, moved: List<Seen> = emptyList()) {
+        val notes = txNotes().keys - moved.mapNotNull { it.hash?.lowercase() }.toSet()
+        fun noted(texts: List<String>) = texts.map { it.lowercase() }.let { all -> notes.filterTo(HashSet()) { h -> all.any { h in it } } }
+        fun histories() = appContext.getSharedPreferences("history", Context.MODE_PRIVATE).all.filterKeys { it.startsWith("histcache:") }
+        val its = if (notes.isEmpty()) emptySet() else runCatching {
+            noted(listOfNotNull(prefs.getString("activity:$address", null), histories()["histcache:" + address.lowercase()]?.toString()))
+        }.getOrDefault(emptySet())
         // Under the payment log's lock, so a background check that is logging a payment can't write it back.
         synchronized(ACTIVITY_LOCK) {
             prefs.edit().remove("cache:$address").remove("snap:$address").remove("snapat:$address").remove("activity:$address")
@@ -465,6 +474,12 @@ class Store(context: Context) {
                 hist.all.keys.filter { (it.startsWith("loghist:") || it.startsWith("loghist2:")) && it.endsWith(":$raw") }.forEach { edit.remove(it) }
             }
             edit.apply()
+        }
+        // A note stays while another wallet still has that transaction (money moved between two of yours).
+        if (its.isNotEmpty()) runCatching {
+            val others = prefs.all.filterKeys { it.startsWith("activity:") }.values + histories().values
+            val gone = its - noted(others.map { it.toString() })
+            prefs.edit().apply { gone.forEach { remove("txnote:$it") } }.apply()
         }
     }
 

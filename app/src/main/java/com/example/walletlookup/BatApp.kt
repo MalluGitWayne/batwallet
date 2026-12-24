@@ -55,6 +55,8 @@ class BatApp : Application() {
         super.onCreate()
         // Restored onto a new phone (Google backup or a phone-to-phone transfer): forget the old alert starting balances.
         runCatching { Alerts.resetIfRestored(this) }
+        // Files shared earlier (a wallet's QR card, its history) don't stay on the phone.
+        kotlin.concurrent.thread(name = "clean", isDaemon = true) { runCatching { cleanShared(java.io.File(cacheDir, "share")) } }
     }
 
     companion object {

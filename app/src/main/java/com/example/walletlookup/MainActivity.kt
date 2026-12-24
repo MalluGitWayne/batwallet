@@ -438,10 +438,13 @@ private fun LockScreen(onUnlock: () -> Unit) {
 /** True while balances are hidden (Settings or the eye on the total card). */
 val LocalHidden = staticCompositionLocalOf { false }
 
-private val DIGITS = Regex("[0-9]")
+private val NUMBER = Regex("[0-9](?:[0-9.,\\u00a0\\u202f ]*[0-9])?")
+
+/** Each number as the same four dots, so not even its length shows. */
+internal fun hideNumbers(text: String): String = text.replace(NUMBER, "••••")
 
 @Composable
-fun hideable(text: String): String = if (LocalHidden.current) text.replace(DIGITS, "*") else text
+fun hideable(text: String): String = if (LocalHidden.current) hideNumbers(text) else text
 
 /** Marks a wallet to open (from a payment alert) among shared texts. */
 private const val OPEN_WALLET = "\u0000open:"
@@ -724,7 +727,7 @@ private fun App(
         } else emptyList()
         updateSaved(saved.map { if (it.address == old.address) new.copy(pinned = old.pinned) else it })
         if (new.address != old.address) {
-            store.forget(old.address)
+            store.forget(old.address, keptLog)
             if (keptLog.isNotEmpty()) store.saveActivity(new.address, keptLog)
             cache = cache - old.address
             if (!new.contact) scope.launch { sync(new.address) }
