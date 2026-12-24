@@ -134,6 +134,32 @@ class AlertEngineTest {
         assertEquals(null, c.getSharedPreferences("alerts", 0).getString("missing:$a", null))
     }
 
+    private fun fullCheckDue() = Alerts::class.java.getDeclaredField("lastFullCheck").apply { isAccessible = true }.setLong(Alerts, 0L)
+    /** A few answers are remembered for 20 seconds: as if that time had passed. */
+    private fun later() = (Class.forName("com.example.walletlookup.ExtrasKt").getDeclaredField("bscStableCache").apply { isAccessible = true }
+        .get(null) as MutableMap<*, *>).clear()
+
+    @Test fun `a deposit the exchange took away between two checks is logged once`() {
+        val (a, w) = wallet("Binance"); chain[a] = Held("0")
+        val old = System.currentTimeMillis() - 3_600_000
+        transfers[a] = JSONArray().put(transfer("0xold", usdt, shop, a, "7", old))
+        s.saveCache(w, Cached(listOf(ChainResult("BSC", nativeSym = "BNB", active = true)), System.currentTimeMillis()))
+        fullCheckDue(); check(); later(); fullCheckDue(); check()
+        assertEquals(emptyList<String>(), log(w)) // payments from before aren't new
+        transfers[a] = JSONArray().put(transfer("0xout", usdt, a, shop, "25", System.currentTimeMillis() + 1_200_000))
+            .put(transfer("0xin", usdt, shop, a, "25", System.currentTimeMillis() + 1_000)).put(transfer("0xold", usdt, shop, a, "7", old))
+        later(); check()
+        assertEquals(emptyList<String>(), log(w)) // only every 10 minutes
+        fullCheckDue(); check(); later(); fullCheckDue(); check()
+        assertEquals(listOf("25 USDT"), log(w))
+        assertEquals("0xin", s.loadActivity(w).single().hash)
+        // One seen as a normal balance change isn't logged a second time by the next look.
+        chain[a] = Held("40")
+        transfers[a] = JSONArray().put(transfer("0xin2", usdt, shop, a, "40", System.currentTimeMillis() + 2_000))
+        later(); check(); later(); fullCheckDue(); check()
+        assertEquals(listOf("40 USDT", "25 USDT"), log(w))
+    }
+
     // ----- Tron without TRX -----
     private val tron = "TGSNahJvAdh86aR5pdcxiep1mBWSRK3HHL"
     private fun tronAnswers(sun: () -> Long?): (String, String) -> Pair<Int, String> = { u, b -> when {

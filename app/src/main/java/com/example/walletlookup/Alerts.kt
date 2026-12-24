@@ -357,7 +357,35 @@ object Alerts {
     private fun stillSaved(store: Store, address: String) = store.loadAddresses().any { it.address == address }
 
     /** What the "alerts" file keeps per wallet, by the start of its key. */
-    private val PER_WALLET = listOf("checked:", "missing:")
+    private val PER_WALLET = listOf("checked:", "missing:", "deposits:")
+
+    /**
+     * An exchange empties your deposit address itself, often before the next check: the balance is then the same as
+     * before and nothing seems to have happened. So these wallets' incoming transfers are read too, with every full
+     * check (10 minutes). The ones not logged yet, by "SYMBOL|Network"; null when they couldn't be read.
+     */
+    private suspend fun missedDeposits(store: Store, w: SavedAddress, since: Long): Map<String, List<Transfer>>? {
+        val nets = store.loadCache(w.address)?.results?.let(::activeNetworks) ?: return null
+        val found = try {
+            withRequestBudget(STEP_BUDGET_MS) { history(w.address, nets, limit = 10) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        if (found.isEmpty() || found.any { it.error != null }) return null
+        val logged = store.loadActivity(w.address)
+        val taken = logged.mapNotNull(::legOf).toSet()
+        // Logged without details yet: each stands for one transfer of its amount.
+        val waiting = logged.filter { it.hash == null }.toMutableList()
+        return found.flatMap { h -> h.items.map { h.network to it } }.filter { (net, t) ->
+            t.incoming && t.hash != null && t.time >= since && legOf(t) !in taken && !isCoinDust(t.amount, t.symbol) &&
+                waiting.indexOfFirst { it.symbol.equals(t.symbol, true) && it.network == net && it.amount.compareTo(t.amount) == 0 }
+                    .let { i -> if (i >= 0) waiting.removeAt(i); i < 0 }
+        }.groupBy({ (net, t) -> t.symbol.uppercase() + "|" + net }, { it.second })
+    }
+    /** Services list a payment up to a few minutes late: that far back from the last look, new ones still count. */
+    private const val DEPOSIT_OVERLAP_MS = 10 * 60_000L
     private val lastFill = java.util.concurrent.ConcurrentHashMap<String, Long>()
     /**
      * One fill at a time. Home's resolve and a background check can fill the same wallet at once; each would save
@@ -578,6 +606,7 @@ object Alerts {
                 // First check: just remember the starting balances, and which networks still owe theirs.
                 if (stillSaved(store, w.address)) store.saveSnapshot(w.address, fresh)
                 setMissing(checkedPrefs, w.address, runAt, read.failed)
+                checkedPrefs.edit().putLong("deposits:" + w.address, runAt + DEPOSIT_OVERLAP_MS).apply()
                 continue
             }
             // Balances an older version read wrongly: today's is the starting point, once (see [Store.toRenew]).
@@ -604,12 +633,23 @@ object Alerts {
             // Keep old values for networks that failed this time, so they don't look like changes later.
             val next = old + fresh
 
-            val changes = balanceChanges(old, fresh)
+            // Money that came and went between two checks (see [missedDeposits]); after a change, at the next full check.
+            val moves = balanceChanges(old, fresh)
+            val depositsKey = "deposits:" + w.address
+            val since0 = checkedPrefs.getLong(depositsKey, 0L)
+            val missed = if (!full || moves.isNotEmpty() || !w.onExchange) null
+                else if (since0 == 0L) emptyMap() // the first look: from here on
+                else missedDeposits(store, w, since0 - DEPOSIT_OVERLAP_MS)
+            fun lookedAtDeposits() {
+                if (missed != null) checkedPrefs.edit().putLong(depositsKey, if (since0 == 0L) runAt + DEPOSIT_OVERLAP_MS else maxOf(since0, runAt)).apply()
+            }
+            val changes = moves.ifEmpty { missed.orEmpty().map { (key, list) -> key to list.fold(BigDecimal.ZERO) { sum, t -> sum + t.amount } } }
             if (changes.isEmpty()) {
                 // Nothing moved; a network seen for the first time joins the starting balances.
                 if (next != saved && stillSaved(store, w.address)) store.saveSnapshot(w.address, next)
                 // Every network it uses answered and matched: nothing moved up to now.
                 if (fresh.keys.containsAll(old.keys)) checkedNow += w.address
+                lookedAtDeposits()
                 continue
             }
             // The new balances are saved only after this change is logged (at the end): if the check is stopped
@@ -626,7 +666,7 @@ object Alerts {
                         val known = keepLastGood(results.orEmpty(), store.loadCache(w.address)?.results.orEmpty())
                         if (known.isNotEmpty() && known.none { it.error != null } && stillSaved(store, w.address)) {
                             store.saveCache(w.address, Cached(known, System.currentTimeMillis()))
-                            refreshed = includes(results.orEmpty(), changes.map { it.first to next.getValue(it.first) })
+                            refreshed = includes(results.orEmpty(), moves.map { it.first to next.getValue(it.first) })
                         }
                     }
                 } catch (e: CancellationException) {
@@ -639,7 +679,7 @@ object Alerts {
                 // Find the actual transactions behind these changes (they are seconds to minutes old, so even the
                 // short free BSC window has them). Lets the entry open its full details later. Only the networks that
                 // changed are asked (without them, history looks up every network's balance first).
-                val recent = try {
+                val recent = if (moves.isEmpty()) emptyList() else try {
                     withRequestBudget(STEP_BUDGET_MS) {
                         // After a long gap there can be many transfers to account for, so look further back then.
                         history(w.address, changes.map { it.first.substringAfter("|") }.toSet(),
@@ -657,7 +697,7 @@ object Alerts {
                 }
                 // Several transfers between two checks show up as one net change (+100.01 and −130 as −29.99): record
                 // the actual transfers instead of a payment that never happened.
-                val parts = changes.filter { matches[it.first] == null }.associate { (key, diff) ->
+                val parts = if (moves.isEmpty()) missed.orEmpty() else changes.filter { matches[it.first] == null }.associate { (key, diff) ->
                     val (sym, net) = key.split("|", limit = 2)
                     key to pickTransfers(recent.filter { (n, t) -> n == net && t.symbol.equals(sym, true) && (t.hash == null || legOf(t) !in taken) }
                         .map { it.second }, diff, now, since).also { list -> list.forEach { t -> legOf(t)?.let { taken += it } } }
@@ -686,7 +726,7 @@ object Alerts {
                 val fees = feeKeys(changes, explained, ::transferUsd)
                 // Exchange wallets: money leaving is the exchange sweeping it to its own wallets, not a payment of yours,
                 // so it isn't kept and only incoming payments alert.
-                val exchange = isExchangeWallet(w.address, w.group, w.name)
+                val exchange = w.onExchange
                 val entries = changes.filter { it.first !in fees && !isCoinDust(it.second, it.first.substringBefore("|")) }.flatMap { (key, diff) ->
                     val (sym, net) = key.split("|", limit = 2)
                     val split = parts[key]
@@ -751,6 +791,7 @@ object Alerts {
                     if (!stillSaved(store, w.address)) return@withContext
                     if (entries.isNotEmpty()) store.addActivity(w.address, entries)
                     store.saveSnapshot(w.address, next)
+                    lookedAtDeposits()
                     logged = true
                     // Muted wallets: refreshed and logged above, never a notification. Nothing left worth showing: no
                     // notification at all (it used to say "0 payments").
