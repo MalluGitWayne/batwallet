@@ -539,10 +539,11 @@ object Alerts {
         // Check times live in the small "alerts" file (written once per round), not in the big wallets file.
         val checkedPrefs = context.getSharedPreferences("alerts", Context.MODE_PRIVATE)
         val checkedNow = mutableListOf<String>()
+        var renew = store.toRenew(wallets)
         for (w in wallets) {
             val used = if (full) null else store.loadCache(w.address)?.results
                 ?.filter { it.active && it.error == null }?.map { it.network }?.toSet()?.ifEmpty { null }
-            val saved = store.loadSnapshot(w.address)
+            val saved0 = store.loadSnapshot(w.address)
             val waiting = missing[w.address]
             // When those balances were last looked at: a change is everything since then (see pickTransfers). That is
             // the last check that found them unchanged, or the last change; a quiet wallet's last change can be days
@@ -553,7 +554,7 @@ object Alerts {
                 // "seen for the first time", and a payment on it never alerted.
                 // Ones that didn't answer then are asked every time until they do.
                 withRequestBudget(WALLET_BUDGET_MS) {
-                    snapshot(w.address, if (saved == null) null else used?.plus(waiting?.second.orEmpty()))
+                    snapshot(w.address, if (saved0 == null) null else used?.plus(waiting?.second.orEmpty()))
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -562,11 +563,18 @@ object Alerts {
             }
             var fresh = read?.balances.orEmpty()
             if (read == null || fresh.isEmpty()) continue
-            if (saved == null) {
+            if (saved0 == null) {
                 // First check: just remember the starting balances, and which networks still owe theirs.
                 if (stillSaved(store, w.address)) store.saveSnapshot(w.address, fresh)
                 if (read.failed.isEmpty()) missing.remove(w.address) else missing[w.address] = runAt to read.failed
                 continue
+            }
+            // Balances an older version read wrongly: today's is the starting point, once (see [Store.toRenew]).
+            val renewing = saved0.keys.filter { "${w.address}|$it" in renew && it in fresh }
+            val saved = saved0 + renewing.associateWith { fresh.getValue(it) }
+            if (renewing.isNotEmpty() && stillSaved(store, w.address)) {
+                renew = renew - renewing.map { "${w.address}|$it" }.toSet()
+                store.renewed(w.address, saved, renew)
             }
             // A network that answers for the first time only now: what the app itself read there since the first check
             // is its starting balance, so a payment that came in between is noticed.
@@ -805,6 +813,12 @@ internal fun balanceChanges(old: Map<String, BigDecimal>, fresh: Map<String, Big
         val diff = now - (old[key] ?: return@mapNotNull null)
         if (diff.signum() == 0) null else key to diff
     }
+
+/** The balances of a wallet's old starting point [snap] that an older version read wrongly (see [Store.toRenew]). */
+internal fun renewKeys(address: String, snap: Map<String, BigDecimal>): List<String> = buildList {
+    // Tron: USDT on an address without TRX read as 0.
+    if (snap["USDT|Tron"]?.signum() == 0 && snap["TRX|Tron"]?.signum() == 0) add("USDT|Tron")
+}
 
 /**
  * Of up to three readings of one balance, the one to believe: what two of them say, else the latest. A repeat that

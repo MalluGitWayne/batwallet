@@ -604,6 +604,25 @@ class Store(context: Context) {
         if (keys.isNotEmpty()) prefs.edit().apply { keys.forEach { remove(it) } }.apply()
     }
 
+    /**
+     * Balances the app read wrongly before (as "address|SYMBOL|Network") and now reads right: each wallet's next
+     * reading of one becomes its new starting point, once, so money that was there all along isn't alerted as a
+     * payment. Worked out once, at the first check after the update ([renewKeys]); wallets added later need none.
+     */
+    fun toRenew(wallets: List<SavedAddress>): Set<String> {
+        prefs.getStringSet("renew_baseline", null)?.let { return it.toSet() }
+        val keys = wallets.flatMapTo(HashSet()) { w -> renewKeys(w.address, loadSnapshot(w.address).orEmpty()).map { "${w.address}|$it" } }
+        prefs.edit().putStringSet("renew_baseline", keys).apply()
+        return keys
+    }
+
+    /** The new starting points [snap] of [address] replace its old ones (when the check was made stays), for good. */
+    fun renewed(address: String, snap: Map<String, BigDecimal>, left: Set<String>) {
+        val o = JSONObject()
+        snap.forEach { (k, v) -> o.put(k, v.toPlainString()) }
+        prefs.edit().putString("snap:$address", o.toString()).putStringSet("renew_baseline", left).apply()
+    }
+
     fun saveSnapshot(address: String, snap: Map<String, BigDecimal>) {
         val o = JSONObject()
         snap.forEach { (k, v) -> o.put(k, v.toPlainString()) }

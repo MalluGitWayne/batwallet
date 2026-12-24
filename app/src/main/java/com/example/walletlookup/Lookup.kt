@@ -551,10 +551,7 @@ private fun tron(a: String): ChainResult {
     } catch (e: Exception) {
         return tronBackup(a)
     }
-    if (data.length() == 0) {
-        return build("Tron", "TRX", "tron", BigDecimal.ZERO, listOf("USDT (TRC20)" to BigDecimal.ZERO),
-            extra = listOf("Status" to "Not activated (no on-chain activity yet)"))
-    }
+    if (data.length() == 0) return tronWithoutTrx(a)
     val acc = data.getJSONObject(0)
     var usdt = BigDecimal.ZERO
     acc.optJSONArray("trc20")?.let { list ->
@@ -570,22 +567,40 @@ private fun tron(a: String): ChainResult {
         listOf("USDT (TRC20)" to usdt), extra, activity = true)
 }
 
+private const val TRON_NODE = "https://tron-rpc.publicnode.com/wallet"
+
+/**
+ * An address that never held TRX has no account on Tron, but can still hold USDT (it is kept in Tether's contract):
+ * the contract is asked. When it can't answer, the network fails; the balance never reads as 0.
+ */
+private fun tronWithoutTrx(a: String): ChainResult {
+    val usdt = tronUsdt(a)
+    return build("Tron", "TRX", "tron", BigDecimal.ZERO, listOf("USDT (TRC20)" to usdt),
+        extra = listOf("Status" to if (usdt.signum() > 0) "Not activated (it needs some TRX before it can send)"
+            else "Not activated (no on-chain activity yet)"))
+}
+
 private fun tronBackup(a: String): ChainResult {
-    val node = "https://tron-rpc.publicnode.com/wallet"
-    val acc = JSONObject(http("$node/getaccount", JSONObject().put("address", a).put("visible", true).toString()))
+    val acc = JSONObject(http("$TRON_NODE/getaccount", JSONObject().put("address", a).put("visible", true).toString()))
     // The node answers an unknown account with an empty {}; an "Error" or "code" in the answer is a failed request,
     // never "not activated" (that would read as the wallet's whole balance gone).
     if (acc.has("Error") || acc.has("code")) {
         throw IOException("Tron node error: " + acc.optString("Error").ifEmpty { acc.optString("message", acc.optString("code")) })
     }
-    if (acc.length() == 0) {
-        return build("Tron", "TRX", "tron", BigDecimal.ZERO, listOf("USDT (TRC20)" to BigDecimal.ZERO),
-            extra = listOf("Status" to "Not activated (no on-chain activity yet)"))
-    }
+    if (acc.length() == 0) return tronWithoutTrx(a)
     if (!acc.has("address")) throw IOException("Unexpected answer from the Tron node")
+    val usdt = tronUsdt(a)
+    val extra = mutableListOf<Pair<String, String>>()
+    if (acc.has("create_time")) extra += "Created" to date(acc.getLong("create_time") / 1000)
+    return build("Tron", "TRX", "tron", amount(BigInteger.valueOf(acc.optLong("balance")), 6),
+        listOf("USDT (TRC20)" to usdt), extra, activity = true)
+}
+
+/** The USDT [a] holds, straight from Tether's contract. Throws when that can't be read. */
+private fun tronUsdt(a: String): BigDecimal {
     // USDT: ask the token contract for balanceOf(address); the address goes in as 32 bytes of hex.
     val param = tronHex(a).padStart(64, '0')
-    val r = JSONObject(http("$node/triggerconstantcontract", JSONObject().put("owner_address", a).put("contract_address", USDT_TRC20)
+    val r = JSONObject(http("$TRON_NODE/triggerconstantcontract", JSONObject().put("owner_address", a).put("contract_address", USDT_TRC20)
         .put("function_selector", "balanceOf(address)").put("parameter", param).put("visible", true).toString()))
     // Only a successful call with a result is a balance: a refused or failed call fails the network, not "0 USDT".
     if (r.has("Error")) throw IOException("Tron node error: " + r.optString("Error"))
@@ -593,11 +608,7 @@ private fun tronBackup(a: String): ChainResult {
         throw IOException("Tron node error: " + (r.optJSONObject("result")?.optString("message") ?: "no result"))
     }
     val word = r.optJSONArray("constant_result")?.optString(0).orEmpty().ifEmpty { throw IOException("Tron node sent no USDT balance") }
-    val usdt = amount(BigInteger(word, 16), 6)
-    val extra = mutableListOf<Pair<String, String>>()
-    if (acc.has("create_time")) extra += "Created" to date(acc.getLong("create_time") / 1000)
-    return build("Tron", "TRX", "tron", amount(BigInteger.valueOf(acc.optLong("balance")), 6),
-        listOf("USDT (TRC20)" to usdt), extra, activity = true)
+    return amount(BigInteger(word, 16), 6)
 }
 
 // ---------- Solana (public RPC) ----------

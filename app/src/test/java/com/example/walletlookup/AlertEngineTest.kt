@@ -106,6 +106,56 @@ class AlertEngineTest {
         assertEquals(listOf("-70 USDT"), log(w2))
     }
 
+    // ----- Tron without TRX -----
+    private val tron = "TGSNahJvAdh86aR5pdcxiep1mBWSRK3HHL"
+    private fun tronAnswers(sun: () -> Long?): (String, String) -> Pair<Int, String> = { u, b -> when {
+        "getaccount" in u -> 200 to "{}"
+        "trongrid.io/v1/accounts" in u -> 200 to """{"data":[],"success":true}"""
+        "triggerconstantcontract" in u -> sun()?.let { 200 to """{"result":{"result":true},"constant_result":["${"%064x".format(it)}"]}""" } ?: (503 to "down")
+        else -> normal(u, b)
+    } }
+
+    @Test fun `tron usdt without trx is seen, also when only the backup answers`() = runBlocking {
+        Fake.answer = tronAnswers { 25_500_000L }
+        fun usdt() = runBlocking { lookup(tron, AddrType.TRON, withPrices = false).single() }
+        assertEquals("25.5", usdt().usdt.stripTrailingZeros().toPlainString())
+        assertTrue(usdt().active)
+        val inner = Fake.answer
+        Fake.answer = { u, b -> if ("trongrid.io" in u) 500 to "down" else if ("getaccount" in u) 200 to "{}" else inner(u, b) }
+        assertEquals("25.5", usdt().usdt.stripTrailingZeros().toPlainString())
+        // The contract doesn't answer: the network failed, it never reads as 0.
+        Fake.answer = tronAnswers { null }
+        assertTrue(usdt().error != null)
+    }
+
+    @Test fun `after the update old tron usdt is no payment, new usdt is`() {
+        s.saveAddresses(listOf(SavedAddress("T", tron)))
+        // What the old version had saved.
+        s.saveSnapshot(tron, mapOf("USDT|Tron" to BigDecimal.ZERO, "USDC|Tron" to BigDecimal.ZERO, "TRX|Tron" to BigDecimal.ZERO))
+        // Not even when the first try fails.
+        Fake.answer = tronAnswers { null }; check()
+        Fake.answer = tronAnswers { 25_000_000L }; check(); check()
+        assertEquals(emptyList<String>(), log(tron))
+        Fake.answer = tronAnswers { 26_000_000L }; check()
+        assertEquals(listOf("1 USDT"), log(tron))
+        Fake.answer = tronAnswers { 0L }; check()
+        assertEquals(listOf("-26 USDT", "1 USDT"), log(tron))
+    }
+
+    @Test fun `a new tron wallet's first payment alerts`() {
+        s.saveAddresses(listOf(SavedAddress("T", tron)))
+        Fake.answer = tronAnswers { 0L }; check()
+        Fake.answer = tronAnswers { 1_000_000L }; check()
+        assertEquals(listOf("1 USDT"), log(tron))
+    }
+
+    @Test fun `the one-time renewal leaves other wallets alone`() {
+        val (a, w) = wallet(); chain[a] = Held("150")
+        s.saveSnapshot(w, mapOf("USDT|BSC" to BigDecimal(100), "USDC|BSC" to BigDecimal.ZERO, "BNB|BSC" to BigDecimal.ONE))
+        check()
+        assertEquals(listOf("50 USDT"), log(w))
+    }
+
     @Test fun `which of three readings counts`() {
         fun b(v: Int) = BigDecimal(v)
         assertEquals(b(0), believe(b(0), b(0)) { error("not asked") })
