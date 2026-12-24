@@ -1,0 +1,118 @@
+package com.example.walletlookup
+
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.math.BigDecimal
+import java.util.concurrent.ConcurrentHashMap
+
+/** The whole payment check, with a made-up phone and made-up services ([FakeContext], [Fake]). */
+class AlertEngineTest {
+    private val usdt = "0x55d398326f99059ff775485246999027b3197955"
+    private val usdc = "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d"
+    private val shop = "0x9999999999999999999999999999999999999999"
+    private class Held(val usdt: String, val usdc: String = "0", val bnb: String = "1")
+    private val chain = ConcurrentHashMap<String, Held>()
+    private val transfers = ConcurrentHashMap<String, JSONArray>()
+    private lateinit var c: FakeContext
+    private lateinit var s: Store
+
+    companion object { private var nr = 0 }
+    /** A new address each time: some answers are remembered for a while. */
+    private fun address() = "0x" + "%040x".format(0xabc000 + ++nr)
+
+    private fun wei(v: String) = "0x" + BigDecimal(v).movePointRight(18).toBigInteger().toString(16)
+    private fun transfer(hash: String, token: String, from: String, to: String, amount: String, at: Long = System.currentTimeMillis()) =
+        JSONObject().put("timestamp", at / 1000).put("transactionHash", hash).put("type", "transfer").put("from", from).put("to", to)
+            .put("value", BigDecimal(amount).movePointRight(18).toBigInteger().toString()).put("tokenInfo", JSONObject().put("address", token))
+
+    private fun bscAnswer(body: String): String {
+        val out = JSONArray(); val arr = JSONArray(body)
+        for (i in 0 until arr.length()) {
+            val q = arr.getJSONObject(i); val id = q.getInt("id"); val p = q.getJSONArray("params").get(0)
+            val a = "0x" + (if (p is JSONObject) p.getString("data") else p.toString()).lowercase().takeLast(40)
+            val h = chain.getValue(a)
+            out.put(JSONObject().put("id", id).put("result", when (id) { 1 -> wei(h.bnb); 2 -> "0x5"; 10 -> wei(h.usdt); else -> wei(h.usdc) }))
+        }
+        return out.toString()
+    }
+    private val normal: (String, String) -> Pair<Int, String> = { u, b -> when {
+        "bsc" in u && b.startsWith("[") -> 200 to bscAnswer(b)
+        "getAddressHistory" in u -> 200 to JSONObject().put("operations",
+            transfers[u.substringAfter("getAddressHistory/").substringBefore("?").lowercase()] ?: JSONArray()).toString()
+        "getAddressTransactions" in u -> 200 to "[]"
+        "coinmarketcap" in u -> 200 to """{"data":[{"id":1839,"quotes":[{"price":600,"percentChange24h":1}]}]}"""
+        else -> 503 to "down"
+    } }
+
+    @Before fun phone() {
+        c = FakeContext(); s = Store(c); historyPrefs = c.getSharedPreferences("history", 0)
+        s.alertsEnabled = true; s.currency = Fiat.USDT
+        // "The app is on screen": payments are logged, no notification has to be built.
+        Alerts.appResumed = true; Alerts.appUnlocked = true
+        Fake.answer = normal
+    }
+    @After fun off() { Alerts.appResumed = false; Alerts.appUnlocked = false; Fake.answer = { u, _ -> 500 to "no fake for $u" } }
+
+    private fun check() = runBlocking { Alerts.checkWallets(c) }
+    private fun log(w: String) = s.loadActivity(w).map { it.amount.stripTrailingZeros().toPlainString() + " " + it.symbol }
+    private fun wallet(name: String = "Main", group: String = ""): Pair<String, String> {
+        val a = address(); s.saveAddresses(s.loadAddresses() + SavedAddress(name, "$a@BSC", group)); return a to "$a@BSC"
+    }
+
+    @Test fun `an empty answer moves no money`() {
+        val (a, w) = wallet(); chain[a] = Held("100"); check()
+        // Every node answers the USDT question with an empty "0x".
+        Fake.answer = { u, b -> if ("bsc" in u && b.startsWith("[")) 200 to bscAnswer(b).replace(wei("100"), "0x") else normal(u, b) }
+        check()
+        Fake.answer = normal; check()
+        assertEquals(emptyList<String>(), log(w))
+    }
+
+    @Test fun `one node running behind moves no money`() {
+        val (a, w) = wallet(); chain[a] = Held("100"); check()
+        var asked = 0
+        Fake.answer = { u, b -> if ("bsc" in u && b.startsWith("[") && asked++ == 0) 200 to bscAnswer(b).replace(wei("100"), "0x0") else normal(u, b) }
+        check(); check()
+        assertEquals(emptyList<String>(), log(w))
+    }
+
+    @Test fun `a real send is logged in the same check`() {
+        val (a, w) = wallet(); chain[a] = Held("100"); check()
+        chain[a] = Held("0", bnb = "0.9999")
+        val t = System.currentTimeMillis(); check()
+        assertEquals(listOf("-100 USDT"), log(w))
+        assertTrue(System.currentTimeMillis() - t < 5_000)
+    }
+
+    @Test fun `a real send counts even when the second look fails or lags`() {
+        val (a, w) = wallet(); chain[a] = Held("100"); check()
+        chain[a] = Held("0")
+        var asked = 0
+        Fake.answer = { u, b -> if ("bsc" in u && b.startsWith("[") && asked++ > 0) 503 to "down" else normal(u, b) }
+        check()
+        assertEquals(listOf("-100 USDT"), log(w))
+
+        val (a2, w2) = wallet("Two"); Fake.answer = normal; chain[a2] = Held("70"); check()
+        chain[a2] = Held("0"); asked = 0
+        // The first and third answers show the send, the second is from a node running behind.
+        Fake.answer = { u, b -> if ("bsc" in u && b.startsWith("[") && a2.drop(2) in b && asked++ == 1) 200 to bscAnswer(b).replace("\"id\":10,\"result\":\"0x0\"", "\"id\":10,\"result\":\"${wei("70")}\"").replace("\"result\":\"0x0\",\"id\":10", "\"result\":\"${wei("70")}\",\"id\":10") else normal(u, b) }
+        check()
+        assertEquals(listOf("-70 USDT"), log(w2))
+    }
+
+    @Test fun `which of three readings counts`() {
+        fun b(v: Int) = BigDecimal(v)
+        assertEquals(b(0), believe(b(0), b(0)) { error("not asked") })
+        assertEquals(b(0), believe(b(0), null) { error("not asked") })
+        assertEquals(b(100), believe(b(0), b(100)) { b(100) })
+        assertEquals(b(0), believe(b(0), b(100)) { b(0) })
+        assertEquals(b(0), believe(b(0), b(100)) { null })
+        assertEquals(b(50), believe(b(0), b(100)) { b(50) })
+    }
+}

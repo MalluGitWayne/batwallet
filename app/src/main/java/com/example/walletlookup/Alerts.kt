@@ -560,7 +560,7 @@ object Alerts {
             } catch (e: Exception) {
                 continue
             }
-            val fresh = read?.balances.orEmpty()
+            var fresh = read?.balances.orEmpty()
             if (read == null || fresh.isEmpty()) continue
             if (saved == null) {
                 // First check: just remember the starting balances, and which networks still owe theirs.
@@ -576,14 +576,16 @@ object Alerts {
                 val left = waiting.second.filter { n -> fresh.keys.none { it.substringAfter("|") == n } }.toSet()
                 if (left.isEmpty()) missing.remove(w.address) else missing[w.address] = waiting.first to left
             }
+            // A lower balance (or any change right after another) can be one node running behind: ask again at once.
+            val moved = balanceChanges(old, fresh)
+            if (moved.any { it.second.signum() < 0 } ||
+                (moved.isNotEmpty() && System.currentTimeMillis() - store.snapshotTime(w.address) < SECOND_LOOK_AFTER_MS)
+            ) fresh = secondLook(w.address, fresh, moved.map { it.first })
+
             // Keep old values for networks that failed this time, so they don't look like changes later.
             val next = old + fresh
 
-            val changes = fresh.mapNotNull { (key, now) ->
-                val before = old[key] ?: return@mapNotNull null
-                val diff = now - before
-                if (diff.signum() == 0) null else key to diff
-            }
+            val changes = balanceChanges(old, fresh)
             if (changes.isEmpty()) {
                 // Nothing moved; a network seen for the first time joins the starting balances.
                 if (next != saved && stillSaved(store, w.address)) store.saveSnapshot(w.address, next)
@@ -796,6 +798,45 @@ object Alerts {
         }
     }
 }
+
+/** What differs between two readings, as "SYMBOL|Network" to the difference (balances only in one of them don't count). */
+internal fun balanceChanges(old: Map<String, BigDecimal>, fresh: Map<String, BigDecimal>): List<Pair<String, BigDecimal>> =
+    fresh.mapNotNull { (key, now) ->
+        val diff = now - (old[key] ?: return@mapNotNull null)
+        if (diff.signum() == 0) null else key to diff
+    }
+
+/**
+ * Of up to three readings of one balance, the one to believe: what two of them say, else the latest. A repeat that
+ * got no answer (null) never hides what was seen first: money leaving must still alert.
+ */
+internal fun believe(first: BigDecimal, second: BigDecimal?, third: () -> BigDecimal?): BigDecimal {
+    if (second == null || second.compareTo(first) == 0) return first
+    val last = third() ?: return first
+    return if (last.compareTo(first) == 0) first else if (last.compareTo(second) == 0) second else last
+}
+
+/** Within this long after a wallet's last change, a new one is looked at twice too (see [secondLook]). */
+private const val SECOND_LOOK_AFTER_MS = 2 * 60_000L
+
+/** [fresh] with its [changed] balances asked again right away, and a third time where the answers differ ([believe]). */
+private suspend fun secondLook(address: String, fresh: Map<String, BigDecimal>, changed: List<String>): Map<String, BigDecimal> {
+    val nets = changed.map { it.substringAfter("|") }.toSet()
+    suspend fun again(): Map<String, BigDecimal> = try {
+        withRequestBudget(SECOND_LOOK_BUDGET_MS) { snapshot(address, nets) }?.balances.orEmpty()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        emptyMap()
+    }
+    val second = again()
+    val differs = changed.any { k -> second[k]?.let { it.compareTo(fresh.getValue(k)) != 0 } == true }
+    val third = if (differs) { kotlinx.coroutines.delay(1_000); again() } else emptyMap()
+    return fresh + changed.associateWith { k -> believe(fresh.getValue(k), second[k]) { third[k] } }
+}
+
+/** Time for one repeat of a balance request (see [secondLook]). */
+private const val SECOND_LOOK_BUDGET_MS = 6_000L
 
 /**
  * [saved] plus the starting balances of networks that hadn't answered yet ([waiting]) and do now ([fresh]), as the app

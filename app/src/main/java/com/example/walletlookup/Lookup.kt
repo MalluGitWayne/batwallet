@@ -459,7 +459,9 @@ private fun evm(c: EvmChain, a: String): ChainResult {
                 val r = byId[id] ?: throw IOException("No response from RPC")
                 r.optJSONObject("error")?.let { throw IOException(it.optString("message")) }
                 val h = r.optString("result").removePrefix("0x")
-                return if (h.isEmpty()) BigInteger.ZERO else BigInteger(h, 16)
+                // An empty "0x" is a node that couldn't answer (out of step, say), never a balance: zero is "0x0".
+                if (h.isEmpty()) throw IOException("Empty answer from RPC")
+                return BigInteger(h, 16)
             }
             // A refused token call must fail this network, not read as "0 USDT": the alerts would then see every
             // USDT the wallet holds as sent, and received again on the next check.
@@ -590,8 +592,8 @@ private fun tronBackup(a: String): ChainResult {
     if (r.optJSONObject("result")?.optBoolean("result") != true) {
         throw IOException("Tron node error: " + (r.optJSONObject("result")?.optString("message") ?: "no result"))
     }
-    val word = r.optJSONArray("constant_result")?.optString(0) ?: throw IOException("Tron node sent no USDT balance")
-    val usdt = amount(if (word.isEmpty()) BigInteger.ZERO else BigInteger(word, 16), 6)
+    val word = r.optJSONArray("constant_result")?.optString(0).orEmpty().ifEmpty { throw IOException("Tron node sent no USDT balance") }
+    val usdt = amount(BigInteger(word, 16), 6)
     val extra = mutableListOf<Pair<String, String>>()
     if (acc.has("create_time")) extra += "Created" to date(acc.getLong("create_time") / 1000)
     return build("Tron", "TRX", "tron", amount(BigInteger.valueOf(acc.optLong("balance")), 6),
