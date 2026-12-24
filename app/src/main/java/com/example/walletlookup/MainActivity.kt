@@ -586,7 +586,7 @@ private fun App(
 
     /** 0x addresses are case-insensitive: use the saved spelling, so a wallet opened from anywhere is "yours". */
     fun canonical(a: String): String =
-        if (rawAddress(a).startsWith("0x")) saved.firstOrNull { it.address.equals(a, ignoreCase = true) }?.address ?: a else a
+        sameKey(a).let { key -> saved.firstOrNull { sameKey(it.address) == key }?.address ?: a }
 
     /** Open an address on Home. A bare 0x address first asks which network it is on. */
     fun openAddress(a: String) {

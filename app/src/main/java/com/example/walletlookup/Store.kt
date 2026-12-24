@@ -651,7 +651,8 @@ fun walletLabel(w: SavedAddress): String = if (w.group.isNotBlank()) "${w.group}
 /**
  * Labels by address, for showing who is on the other side of a transfer. Keys are the bare address and
  * "address@network", so the wallet saved for that exact network wins (e.g. your BSC one in a BSC transfer).
- * Your own wallets win over contacts with the same address.
+ * Your own wallets win over contacts with the same address. The address is its [accountKey]: TON's spellings are one
+ * wallet, while on Tron, Solana or Bitcoin capitals matter.
  */
 fun nameLabels(saved: List<SavedAddress>): Map<String, String> {
     val out = HashMap<String, String>()
@@ -659,7 +660,7 @@ fun nameLabels(saved: List<SavedAddress>): Map<String, String> {
     val order = saved.filter { it.contact } + saved.filter { !it.contact && netOf(it.address) != null } +
         saved.filter { !it.contact && netOf(it.address) == null }
     for (w in order) {
-        val raw = rawAddress(w.address).lowercase()
+        val raw = accountKey(w.address)
         out[raw] = walletLabel(w)
         netOf(w.address)?.let { out["$raw@${it.lowercase()}"] = walletLabel(w) }
     }
@@ -668,6 +669,6 @@ fun nameLabels(saved: List<SavedAddress>): Map<String, String> {
 
 /** Label for [address] on [network] from [nameLabels]. */
 fun Map<String, String>.labelFor(address: String, network: String?): String? {
-    val raw = rawAddress(address).lowercase()
+    val raw = accountKey(address)
     return network?.let { this["$raw@${it.lowercase()}"] } ?: this[raw]
 }
