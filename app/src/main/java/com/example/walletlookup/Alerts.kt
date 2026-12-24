@@ -618,12 +618,15 @@ object Alerts {
             var logged = false
             try {
                 // Update the balances the app shows, so they match this payment without a manual refresh.
+                var refreshed = false
                 try {
                     val type = detect(w.address)
                     if (type != null) {
                         val results = withRequestBudget(STEP_BUDGET_MS) { lookup(w.address, type) }
-                        if (results != null && results.none { it.error != null } && stillSaved(store, w.address)) {
-                            store.saveCache(w.address, Cached(results, System.currentTimeMillis()))
+                        val known = keepLastGood(results.orEmpty(), store.loadCache(w.address)?.results.orEmpty())
+                        if (known.isNotEmpty() && known.none { it.error != null } && stillSaved(store, w.address)) {
+                            store.saveCache(w.address, Cached(known, System.currentTimeMillis()))
+                            refreshed = includes(results.orEmpty(), changes.map { it.first to next.getValue(it.first) })
                         }
                     }
                 } catch (e: CancellationException) {
@@ -755,8 +758,9 @@ object Alerts {
                     // You're looking at the app: the payment is already on Home (logged above), no notification.
                     if (appOnScreen) return@withContext
                     if (alreadyNotified(w, shown, System.currentTimeMillis())) return@withContext
-                    // "Hide balances" keeps the wallet's total off the lock screen too.
-                    val balance = if (store.hideBalances) null
+                    // "Hide balances" keeps the wallet's total off the lock screen too. A total from before this payment
+                    // (the refresh failed, or came from a node running behind) is left out instead of shown wrong.
+                    val balance = if (store.hideBalances || !refreshed) null
                         else store.loadCache(w.address)?.totals?.usd?.let { tr("Balance") + " " + money(it) }
                     // Several payments to one wallet within 2 minutes: one notification, updated, instead of a stack.
                     val nowMs = System.currentTimeMillis()
@@ -816,6 +820,12 @@ object Alerts {
             fillMissingDetails(store, w, left)
         }
     }
+}
+
+/** Whether freshly read [results] hold these new [balances] ("SYMBOL|Network" to amount): the payment is in them. */
+internal fun includes(results: List<ChainResult>, balances: List<Pair<String, BigDecimal>>): Boolean {
+    val read = balancesOf(results)
+    return balances.all { (key, amount) -> read[key]?.compareTo(amount) == 0 }
 }
 
 /** What differs between two readings, as "SYMBOL|Network" to the difference (balances only in one of them don't count). */

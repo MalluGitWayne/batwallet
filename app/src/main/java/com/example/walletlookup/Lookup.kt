@@ -91,6 +91,12 @@ internal fun balancesOf(results: List<ChainResult>): Map<String, BigDecimal> =
         listOf("USDT|${r.network}" to r.usdt, "USDC|${r.network}" to r.usdc, "${r.nativeSym}|${r.network}" to r.native)
     }.toMap()
 
+/** [fresh] results, with a network's last good one from [old] where it failed this time. */
+internal fun keepLastGood(fresh: List<ChainResult>, old: List<ChainResult>): List<ChainResult> {
+    val had = old.filter { it.error == null }.associateBy { it.chain }
+    return fresh.map { r -> if (r.error != null) had[r.chain] ?: r else r }
+}
+
 data class WalletTotals(val usdt: BigDecimal, val usd: BigDecimal?)
 
 /** A saved lookup result and when it was fetched (epoch millis). */

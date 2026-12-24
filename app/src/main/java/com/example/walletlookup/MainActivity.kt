@@ -621,8 +621,7 @@ private fun App(
 
     fun remember(addr: String, fresh: List<ChainResult>): List<ChainResult> {
         // Networks that failed this time keep their last good result.
-        val old = cache[addr]?.results.orEmpty().associateBy { it.chain }
-        val merged = fresh.map { r -> if (r.error != null) old[r.chain] ?: r else r }
+        val merged = keepLastGood(fresh, cache[addr]?.results.orEmpty())
         if (merged.none { it.error != null } && saved.any { it.address == addr }) {
             val c = Cached(merged, System.currentTimeMillis())
             cache = cache + (addr to c)
