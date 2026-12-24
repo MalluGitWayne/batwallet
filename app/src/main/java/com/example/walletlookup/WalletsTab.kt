@@ -157,8 +157,9 @@ internal fun WalletsTab(
         val searchable = tabList.size >= 10
         val q = if (searchable) query.trim() else ""
         val shown = tabList
-            // Wallets worth under $1 can be hidden (ones not loaded yet stay visible).
-            .filter { w -> !hideSmall || (cache[w.address]?.totals?.usd ?: return@filter true) >= BigDecimal.ONE }
+            // Wallets worth under $1 can be hidden (ones not loaded yet stay visible), never contacts or exchange
+            // accounts: their balance says nothing about them.
+            .filter { w -> !hideSmall || w.contact || w.onExchange || (cache[w.address]?.totals?.usd ?: return@filter true) >= BigDecimal.ONE }
             .filter { w ->
                 q.isEmpty() || w.name.contains(q, true) || w.group.contains(q, true) ||
                     labelOf(w.address).contains(q, true) || rawAddress(w.address).contains(q, true)
