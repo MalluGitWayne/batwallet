@@ -267,6 +267,29 @@ class MainActivity : FragmentActivity() {
         stoppedInAuth = false
         if (relock) locked = true
         backgroundAt = 0
+        // Before anything is drawn: locked (or about to be decided by that prompt), the app's own content stays blank.
+        if (locked || relockIfCancelled) hideContent() else showContent()
+    }
+
+    /** The app's windows while they're hidden (see [hideContent]). */
+    private var hidden = emptyList<android.view.View>()
+
+    /**
+     * Blanks the app's content and any dialog or sheet above it. The lock screen is a window that takes a moment to
+     * open; what is under it must not show until then. Done on leaving the app, so it's blank when it comes back.
+     */
+    private fun hideContent() {
+        if (hidden.isEmpty()) {
+            val content = findViewById<android.view.View>(android.R.id.content)
+            val others = if (Build.VERSION.SDK_INT >= 29) android.view.inspector.WindowInspector.getGlobalWindowViews() else emptyList()
+            hidden = listOfNotNull(content) + others.filter { it !== window.decorView }
+        }
+        hidden.forEach { it.alpha = 0f }
+    }
+
+    private fun showContent() {
+        hidden.forEach { it.alpha = 1f }
+        hidden = emptyList()
     }
 
     override fun onResume() {
@@ -305,6 +328,8 @@ class MainActivity : FragmentActivity() {
             LockMemory.known = true
             LockMemory.locked = locked
             LockMemory.backgroundAt = backgroundAt
+            // The lock screen's own window stays (already locked: the rest is hidden).
+            if (!locked && lockEnabled && canAuthenticate()) hideContent()
         }
     }
 
@@ -342,6 +367,7 @@ class MainActivity : FragmentActivity() {
                 val ok = pendingOk
                 pendingOk = null
                 if (ok != null) ok() else locked = false
+                if (!locked) showContent()
             }
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                 authInProgress = false
@@ -349,6 +375,7 @@ class MainActivity : FragmentActivity() {
                 if (pendingOk != null && relockIfCancelled) locked = true
                 if (pendingOk != null) relockIfCancelled = false
                 pendingOk = null
+                if (!locked) showContent()
             }
         })
     }
@@ -357,7 +384,7 @@ class MainActivity : FragmentActivity() {
         BiometricManager.from(this).canAuthenticate(AUTHENTICATORS) == BiometricManager.BIOMETRIC_SUCCESS
 
     private fun authenticate() {
-        if (!canAuthenticate()) { locked = false; return }
+        if (!canAuthenticate()) { locked = false; showContent(); return }
         authInProgress = true
         pendingOk = null
         prompt.authenticate(
