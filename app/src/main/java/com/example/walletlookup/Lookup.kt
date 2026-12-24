@@ -674,29 +674,67 @@ private fun solana(a: String): ChainResult {
             "USDC (Solana)" to token("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v")),
         extra, activity = sigs != null && sigs.length() > 0)
 }
-// ---------- TON (tonapi for the account, toncenter for USDT) ----------
+// ---------- TON (toncenter; tonapi for an account it doesn't know) ----------
 
 internal const val USDT_TON = "EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs"
 /** [USDT_TON] in the raw form tonapi gives ("0:" + hex), to tell real USDT from lookalike jettons named "USD₮". */
 internal const val USDT_TON_RAW = "0:b113a994b5024a16719f69139328eb759596c38a25f59028b146fecdc3621dfe"
 
+/** One TON wallet's balances as read at [at] (epoch millis), or the error the services gave then. */
+private class TonState(val at: Long, val nano: BigInteger, val status: String, val usdt: BigInteger, val error: IOException? = null)
+
+/** Your saved TON wallets. toncenter allows 1 request a second but answers for many wallets at once, so they share. */
+@Volatile private var tonTogether: List<String> = emptyList()
+private val tonStates = HashMap<String, TonState>()
+private const val TON_REUSE_MS = 8_000L
+
+/** Says which wallets are about to be asked, so that TON's are asked together (see [tonState]). */
+internal fun askTogether(wallets: List<SavedAddress>) {
+    tonTogether = wallets.filter { !it.archived }.map { apiAddress(it.address) }.filter { detect(it) == AddrType.TON }
+}
+
+private fun tonState(a: String): TonState = synchronized(tonStates) {
+    val key = tonRawKey(a) ?: throw IOException("Not a TON address")
+    if (!freshOnly()) tonStates[key]?.takeIf { System.currentTimeMillis() - it.at < TON_REUSE_MS }?.let { s -> s.error?.let { throw it }; return s }
+    val asked = (listOf(a) + tonTogether).associateBy { tonRawKey(it) ?: it }.entries.take(50).associate { it.key to it.value }
+    try {
+        fun query(name: String) = asked.values.joinToString("&") { name + "=" + URLEncoder.encode(it, "UTF-8") }
+        fun rows(j: JSONObject, list: String, owner: String): Map<String, JSONObject> {
+            val arr = j.optJSONArray(list) ?: throw IOException("toncenter sent no $list")
+            // A row that can't be matched to a wallet must fail this, never read as a wallet without money.
+            return (0 until arr.length()).map { arr.getJSONObject(it) }.associateBy { o ->
+                o.optString(owner).takeIf { it.isNotEmpty() }?.let(::tonRawKey) ?: throw IOException("toncenter sent an unknown address")
+            }
+        }
+        val accounts = rows(JSONObject(http("https://toncenter.com/api/v3/accountStates?include_boc=false&" + query("address"))), "accounts", "address")
+        val jettons = rows(JSONObject(http("https://toncenter.com/api/v3/jetton/wallets?jetton_address=$USDT_TON&limit=1000&" + query("owner_address"))),
+            "jetton_wallets", "owner")
+        val now = System.currentTimeMillis()
+        for ((k, address) in asked) {
+            val usdt = jettons[k]?.let { BigInteger(it.getString("balance")) } ?: BigInteger.ZERO
+            // Not in the answer: usually never used. The other service is asked, so it never just reads as empty.
+            val acc = accounts[k] ?: if (k != key) continue
+                else JSONObject(http("https://tonapi.io/v2/accounts/" + URLEncoder.encode(address, "UTF-8")))
+            tonStates[k] = TonState(now, BigInteger(acc.get("balance").toString()), acc.optString("status", "unknown"), usdt)
+        }
+        return tonStates.getValue(key)
+    } catch (e: IOException) {
+        // The other wallets asked in the same moment get the same answer instead of more requests.
+        if (e !is OutOfTime) for (k in asked.keys) tonStates[k] = TonState(System.currentTimeMillis(), BigInteger.ZERO, "", BigInteger.ZERO, e)
+        throw e
+    }
+}
+
 private fun ton(a: String): ChainResult {
-    val enc = URLEncoder.encode(a, "UTF-8")
-    val acc = JSONObject(http("https://tonapi.io/v2/accounts/$enc"))
-    val status = acc.optString("status", "unknown")
-    val jw = JSONObject(http(
-        "https://toncenter.com/api/v3/jetton/wallets?owner_address=$enc&jetton_address=$USDT_TON&limit=1"
-    )).optJSONArray("jetton_wallets")
-    val usdt = if (jw != null && jw.length() > 0) amount(BigInteger(jw.getJSONObject(0).getString("balance")), 6) else BigDecimal.ZERO
+    val s = tonState(a)
     // "uninit" just means the wallet hasn't sent anything yet (TON sets it up on the first send): say that plainly.
-    val extra = mutableListOf("Status" to when (status) {
-        "uninit" -> "Not set up yet (normal until it sends)"
+    val extra = listOf("Status" to when (s.status) {
+        "uninit", "nonexist" -> "Not set up yet (normal until it sends)"
         "active" -> "Active"
         "frozen" -> "Frozen"
-        else -> status.replaceFirstChar { it.uppercase() }
+        else -> s.status.replaceFirstChar { it.uppercase() }
     })
-    acc.optLong("last_activity").takeIf { it > 0 }?.let { extra += "Last activity" to date(it) }
-    return build("TON", "TON", "the-open-network", amount(BigInteger.valueOf(acc.optLong("balance")), 9), listOf("USDT (TON)" to usdt), extra, activity = status == "active")
+    return build("TON", "TON", "the-open-network", amount(s.nano, 9), listOf("USDT (TON)" to amount(s.usdt, 6)), extra, activity = s.status == "active")
 }
 
 // ---------- XRP Ledger ----------
@@ -1155,10 +1193,43 @@ suspend fun dayChange(results: List<ChainResult>): DayChange? = withContext(Disp
 
 // ===================== Helpers =====================
 
+/**
+ * Keeps requests to one free service within its limit: at least [gapMs] apart. Each request books the next free slot
+ * and waits for it; when that would take longer than the work has time for, it fails at once, without a request.
+ */
+internal class Pace(private val gapMs: Long) {
+    private var next = 0L
+
+    fun waitTurn() {
+        val wait = synchronized(this) {
+            val now = System.currentTimeMillis()
+            val slot = maxOf(now, next)
+            if (slot - now > minOf(requestTimeLeft(now) - 500, MAX_WAIT_MS)) throw IOException("Rate limited by the API, try again in a minute")
+            next = slot + gapMs
+            slot - now
+        }
+        if (wait > 0) Thread.sleep(wait)
+    }
+
+    private companion object { const val MAX_WAIT_MS = 30_000L }
+}
+
+/** The free limits without a key, from the services' own pages: tonapi 1 request per 4 seconds, toncenter 1 per second. */
+private val PACES = mapOf("https://tonapi.io/" to Pace(4_200), "https://toncenter.com/" to Pace(1_100))
+
 internal fun http(url: String, body: String? = null, headers: Map<String, String> = emptyMap()): String {
     val tron = url.startsWith("https://api.trongrid.io/")
     // TronGrid refused a moment ago (it then suspends the phone for about 30 seconds): don't ask again yet.
     if (tron && System.currentTimeMillis() < tronBlockedUntil) throw IOException("Rate limited by the API, try again in a minute")
+    val pace = PACES.entries.firstOrNull { url.startsWith(it.key) }?.value
+    if (pace != null) {
+        pace.waitTurn()
+        val first = request(url, body, headers)
+        if (first.first in 200..299) return first.second
+        if (first.first != 429) throw httpError(first.first, first.second)
+        // Refused all the same (another app on this connection, say): once more, on its next turn.
+        pace.waitTurn()
+    }
     val (code, text) = request(url, body, if (tron && tronGridKey.isNotBlank()) headers + ("TRON-PRO-API-KEY" to tronGridKey) else headers)
     if (code !in 200..299) {
         // TronGrid says "too busy" as 403 or 503 as well as 429.
@@ -1185,7 +1256,7 @@ private fun httpError(code: Int, text: String): IOException =
  * starts (see [withRequestBudget]). A coroutine time limit alone can't stop a request that is already waiting on a
  * slow node: the request has to stop itself.
  */
-internal class RequestBudget(val deadline: Long, val connectMs: Int = 4_000, val readMs: Int = 6_000)
+internal class RequestBudget(val deadline: Long, val fresh: Boolean = false, val connectMs: Int = 4_000, val readMs: Int = 6_000)
 
 private val requestBudget = ThreadLocal<RequestBudget>()
 
@@ -1195,6 +1266,9 @@ internal class OutOfTime : java.net.SocketTimeoutException("Out of time for this
 /** Milliseconds left in the budget the current work runs in; Long.MAX_VALUE outside one. */
 internal fun requestTimeLeft(now: Long = System.currentTimeMillis()): Long =
     requestBudget.get()?.let { it.deadline - now } ?: Long.MAX_VALUE
+
+/** Whether the current work wants a new answer from the service, not one the app got a moment ago. */
+internal fun freshOnly(): Boolean = requestBudget.get()?.fresh == true
 
 /** The budget the current work runs in, to hand on to threads that don't carry it themselves (a thread pool's). */
 internal fun currentRequestBudget(): RequestBudget? = requestBudget.get()
@@ -1225,10 +1299,10 @@ internal fun requestTimeouts(now: Long = System.currentTimeMillis()): Pair<Int, 
 
 /**
  * Runs [block] within a time budget of [budgetMs]: every request inside it (on any thread it moves to) uses short
- * timeouts and none runs past the end. Null when the time ran out first.
+ * timeouts and none runs past the end. Null when the time ran out first. [fresh]: see [freshOnly].
  */
-internal suspend fun <T> withRequestBudget(budgetMs: Long, block: suspend () -> T): T? {
-    val budget = RequestBudget(System.currentTimeMillis() + budgetMs)
+internal suspend fun <T> withRequestBudget(budgetMs: Long, fresh: Boolean = false, block: suspend () -> T): T? {
+    val budget = RequestBudget(System.currentTimeMillis() + budgetMs, fresh)
     // The extra second is only a backstop: each request already ends itself at the deadline (see [request]).
     return kotlinx.coroutines.withTimeoutOrNull(budgetMs + 1_000) {
         withContext(requestBudget.asContextElement(budget)) { block() }

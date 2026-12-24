@@ -666,6 +666,7 @@ private fun App(
                 syncAgain = false
                 // A second round only fetches the wallets the first one didn't have.
                 val now = saved.filter { !it.archived && it.address !in done }
+                askTogether(now)
                 all(now.filter { !it.contact })
                 all(now.filter { it.contact })
                 done += now.map { it.address }

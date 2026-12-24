@@ -970,64 +970,51 @@ private fun aptosCounterparty(a: String, version: String, incoming: Boolean): St
 
 private fun tonHistory(a: String): History {
     val enc = URLEncoder.encode(a, "UTF-8")
-    val me = JSONObject(http("https://tonapi.io/v2/accounts/$enc")).getString("address").lowercase()
+    val me = tonRawKey(a) ?: throw IllegalArgumentException("Not a TON address")
     fun oldestOf(events: JSONArray) =
         (0 until events.length()).map { events.getJSONObject(it).optLong("timestamp") }.filter { it > 0 }.minOrNull()?.times(1000) ?: 0L
-    val askedJettons = minOf(historyLimit, 100)
-    val j = JSONObject(http("https://tonapi.io/v2/accounts/$enc/jettons/$USDT_TON/history?limit=$askedJettons"))
-    val events = j.getJSONArray("events")
-    val items = mutableListOf<Transfer>()
-    for (i in 0 until events.length()) {
+    /** One action of an event: a USDT or TON transfer of this wallet, null for anything else. */
+    fun transferOf(e: JSONObject, act: JSONObject): Transfer? {
+        if (act.optString("status") != "ok") return null // a transfer that failed is listed too
+        val jetton = act.optJSONObject("JettonTransfer")
+        val t = jetton ?: act.optJSONObject("TonTransfer") ?: return null
+        // Only real USDT legs that involve this wallet (an event can hold other jettons' and other wallets' legs).
+        if (jetton?.optJSONObject("jetton")?.optString("address")?.lowercase()?.let { it != USDT_TON_RAW } == true) return null
+        // Under 0.01 TON is the "excess" dust that comes back with every jetton transfer, left out.
+        if (jetton == null && t.optLong("amount") < 10_000_000L) return null
+        val sender = t.optJSONObject("sender")?.optString("address")?.lowercase()
+        val recipient = t.optJSONObject("recipient")?.optString("address")?.lowercase()
+        if (sender != me && recipient != me) return null
+        val incoming = recipient == me
+        return Transfer(
+            incoming,
+            if (jetton != null) amount(BigInteger(t.getString("amount")), 6) else amount(BigInteger.valueOf(t.optLong("amount")), 9),
+            tonFriendly(if (incoming) sender else recipient),
+            e.getLong("timestamp") * 1000,
+            "https://tonviewer.com/transaction/" + e.getString("event_id"),
+            e.getString("event_id"), tonFriendly(sender), tonFriendly(recipient), if (jetton != null) "USDT" else "TON",
+        )
+    }
+    fun transfers(events: JSONArray) = (0 until events.length()).flatMap { i ->
         val e = events.getJSONObject(i)
         val actions = e.getJSONArray("actions")
-        for (k in 0 until actions.length()) {
-            val act = actions.getJSONObject(k)
-            if (act.optString("status") != "ok") continue // a transfer that failed is listed too
-            val t = act.optJSONObject("JettonTransfer") ?: continue
-            // Only real USDT legs that involve this wallet (an event can hold other jettons' and other wallets' legs).
-            if (t.optJSONObject("jetton")?.optString("address")?.lowercase()?.let { it != USDT_TON_RAW } == true) continue
-            val sender = t.optJSONObject("sender")?.optString("address")?.lowercase()
-            val recipient = t.optJSONObject("recipient")?.optString("address")?.lowercase()
-            if (sender != me && recipient != me) continue
-            val incoming = recipient == me
-            items += Transfer(
-                incoming,
-                amount(BigInteger(t.getString("amount")), 6),
-                tonFriendly(if (incoming) sender else recipient),
-                e.getLong("timestamp") * 1000,
-                "https://tonviewer.com/transaction/" + e.getString("event_id"),
-                e.getString("event_id"), tonFriendly(sender), tonFriendly(recipient),
-            )
-        }
+        (0 until actions.length()).mapNotNull { k -> transferOf(e, actions.getJSONObject(k)) }
     }
-    val parts = mutableListOf(sourcePage(items, events.length(), askedJettons, oldestOf(events), 100))
-    // TON coin transfers too (from the same free API); under 0.01 TON is the "excess" dust that comes back with
-    // every jetton transfer, left out.
+    fun latest(asked: Int) = JSONObject(http("https://tonapi.io/v2/accounts/$enc/events?limit=$asked")).getJSONArray("events")
+    // tonapi allows one request per 4 seconds. The short lists (Home, a payment that just came in) take one: the
+    // wallet's latest events hold its USDT and its TON transfers.
+    if (historyLimit <= 10) {
+        val events = latest(50)
+        return historyOf("TON", listOf(sourcePage(transfers(events), events.length(), 50, oldestOf(events), 50)))
+    }
+    val askedJettons = minOf(historyLimit, 100)
+    val events = JSONObject(http("https://tonapi.io/v2/accounts/$enc/jettons/$USDT_TON/history?limit=$askedJettons")).getJSONArray("events")
+    val parts = mutableListOf(sourcePage(transfers(events).filter { it.symbol == "USDT" }, events.length(), askedJettons, oldestOf(events), 100))
+    // TON coin transfers too (from the same free API).
     runCatching {
         val askedCoins = minOf(historyLimit, 50)
-        val ev = JSONObject(http("https://tonapi.io/v2/accounts/$enc/events?limit=$askedCoins")).getJSONArray("events")
-        val coins = mutableListOf<Transfer>()
-        for (i in 0 until ev.length()) {
-            val e = ev.getJSONObject(i)
-            val actions = e.getJSONArray("actions")
-            for (k in 0 until actions.length()) {
-                val act = actions.getJSONObject(k)
-                if (act.optString("status") != "ok") continue
-                val t = act.optJSONObject("TonTransfer") ?: continue
-                val nano = t.optLong("amount")
-                if (nano < 10_000_000L) continue
-                val sender = t.optJSONObject("sender")?.optString("address")?.lowercase()
-                val recipient = t.optJSONObject("recipient")?.optString("address")?.lowercase()
-                if (sender != me && recipient != me) continue
-                val incoming = recipient == me
-                coins += Transfer(
-                    incoming, amount(BigInteger.valueOf(nano), 9), tonFriendly(if (incoming) sender else recipient),
-                    e.getLong("timestamp") * 1000, "https://tonviewer.com/transaction/" + e.getString("event_id"),
-                    e.getString("event_id"), tonFriendly(sender), tonFriendly(recipient), "TON",
-                )
-            }
-        }
-        parts += sourcePage(coins, ev.length(), askedCoins, oldestOf(ev), 50)
+        val ev = latest(askedCoins)
+        parts += sourcePage(transfers(ev).filter { it.symbol == "TON" }, ev.length(), askedCoins, oldestOf(ev), 50)
     }
     return historyOf("TON", parts)
 }

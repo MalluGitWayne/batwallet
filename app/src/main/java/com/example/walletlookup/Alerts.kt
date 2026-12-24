@@ -536,6 +536,7 @@ object Alerts {
         checkRuns++
         // Known exchange wallets (Binance's own, say) move other people's money every few seconds: nothing to alert.
         val wallets = store.loadAddresses().filter { !it.contact && !it.archived && knownPlatform(it.address) == null }
+        askTogether(wallets)
         // Check times live in the small "alerts" file (written once per round), not in the big wallets file.
         val checkedPrefs = context.getSharedPreferences("alerts", Context.MODE_PRIVATE)
         val checkedNow = mutableListOf<String>()
@@ -837,7 +838,7 @@ private const val SECOND_LOOK_AFTER_MS = 2 * 60_000L
 private suspend fun secondLook(address: String, fresh: Map<String, BigDecimal>, changed: List<String>): Map<String, BigDecimal> {
     val nets = changed.map { it.substringAfter("|") }.toSet()
     suspend fun again(): Map<String, BigDecimal> = try {
-        withRequestBudget(SECOND_LOOK_BUDGET_MS) { snapshot(address, nets) }?.balances.orEmpty()
+        withRequestBudget(SECOND_LOOK_BUDGET_MS, fresh = true) { snapshot(address, nets) }?.balances.orEmpty()
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
