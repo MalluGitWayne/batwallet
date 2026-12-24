@@ -209,7 +209,7 @@ internal fun SettingsTab(
             tr("Restored") + " $added · " + tr("already saved") + " ${list.size - added}." +
                 if (skipped > 0) " " + tr("Not addresses, left out:") + " $skipped." else ""
         } catch (e: Exception) {
-            tr("That file isn't a Batwallet backup.")
+            tr(restoreError(text, e))
         }
     }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->

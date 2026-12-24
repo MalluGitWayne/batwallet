@@ -35,4 +35,65 @@ class DataSafetyTest {
         assertTrue(readActivity("nonsense").let { it.first.isEmpty() && it.second })
         assertEquals(emptyList<Seen>() to false, readActivity("[]"))
     }
+
+    private val tron = "TGSNahJvAdh86aR5pdcxiep1mBWSRK3HHL"
+
+    @Test fun `one bad backup entry is left out, the rest restores`() {
+        val json = """{"app":"Batwallet","version":2,"wallets":[5,null,"x",{"name":"no address"},{"name":["odd"],"address":"$tron"},{"name":"Ok","address":"$w"}]}"""
+        assertEquals(listOf(tron, w), parseBackup(json).map { it.address })
+        assertEquals(4, backupSkipped(json))
+    }
+
+    @Test fun `a failed restore says what is wrong`() {
+        fun say(text: String) = try { parseBackup(text); "ok" } catch (e: Exception) { restoreError(text, e) }
+        assertEquals("That file isn't a Batwallet backup.", say("hello"))
+        assertEquals("That file isn't a Batwallet backup.", say("""{"a":1}"""))
+        assertEquals("Couldn't open the file", say(""))
+        assertEquals("This backup file is damaged", say("""{"app":"Batwallet","version":2,"wallets":[{"name":"A","addr"""))
+        assertTrue(restoreError("[]", IllegalStateException()).startsWith("Something went wrong"))
+    }
+
+    // What each version wrote, taken from its own exportJson.
+    private val v213 = """{"app":"Batwallet","version":2,"wallets":[
+        {"name":"Main","address":"$w","group":"Trust","contact":false,"pinned":true,"platform":"","note":"n","archived":false},
+        {"name":"Old","address":"$tron","group":"","contact":false,"pinned":false,"platform":"OKX","note":"","archived":true}],
+        "etherscan_key":"K","group_order":["Trust","OKX"]}"""
+    private val v224 = """{"app":"Batwallet","version":2,"wallets":[
+        {"name":"Main","address":"$w","group":"Trust","contact":false,"pinned":true,"platform":"","note":"n","archived":false,"muted":true,"silent":false}],
+        "etherscan_key":"K","group_order":["Trust"],"tx_notes":{"0xab":"rent"}}"""
+    private val v232 = """{"app":"Batwallet","version":2,"wallets":[
+        {"name":"Main","address":"$w","group":"Trust","contact":false,"pinned":true,"platform":"","note":"n","archived":false,"muted":false,"silent":true}],
+        "group_order":["Trust"],"settings":{"theme":"DIM","language":"ru","currency":"INR","hide_small":true,"wallet_sort":"NAME","alert_min":10,
+        "big_payment":500,"quiet_hours":true,"quiet_from":22,"quiet_to":8},"tx_notes":{"0xab":"rent"}}"""
+
+    @Test fun `backups from 21 to 23 dot 2 still restore`() {
+        val old = parseBackup(v213)
+        assertEquals(listOf("Main", "Old"), old.map { it.name })
+        assertEquals(listOf("Trust", "OKX"), old.map { it.group })
+        assertTrue(old[0].pinned && old[1].archived && old[0].note == "n")
+        assertEquals("K", parseBackupKey(v213))
+        assertEquals(listOf("Trust", "OKX"), parseBackupGroupOrder(v213))
+
+        val mid = Store(FakeContext())
+        mid.saveAddresses(parseBackup(v224)); mid.importSettings(v224); mid.importTxNotes(v224)
+        assertTrue(mid.loadAddresses().single().muted)
+        assertEquals("rent", mid.txNote("0xAB"))
+
+        val s = Store(FakeContext())
+        s.saveAddresses(parseBackup(v232)); s.importSettings(v232); s.importTxNotes(v232); s.importGroupOrder(v232)
+        assertTrue(s.loadAddresses().single().silent)
+        assertEquals(listOf(ThemeMode.DIM, "ru", WalletSort.NAME, 10, 500), listOf(s.theme, s.language, s.walletSort, s.alertMin, s.bigPayment))
+        assertEquals(listOf(true, true, 22, 8), listOf(s.hideSmall, s.quietHours, s.quietFrom, s.quietTo))
+        assertEquals(Fiat.INR, parseBackupCurrency(v232))
+        // Through a password-protected file, and written again by this version.
+        assertEquals(v232, BackupCrypto.decrypt(BackupCrypto.encrypt(v232, "pw"), "pw"))
+        assertEquals(s.loadAddresses(), parseBackup(s.exportJson()))
+        assertEquals(0, backupSkipped(s.exportJson()))
+    }
+
+    @Test fun `one bad setting never stops the others`() {
+        val s = Store(FakeContext())
+        s.importSettings("""{"settings":{"theme":"PINK","language":7,"wallet_sort":null,"alert_min":"x","big_payment":100,"quiet_from":99}}""")
+        assertEquals(listOf(ThemeMode.SYSTEM, "en", WalletSort.CUSTOM, 0, 100, 23), listOf(s.theme, s.language, s.walletSort, s.alertMin, s.bigPayment, s.quietFrom))
+    }
 }

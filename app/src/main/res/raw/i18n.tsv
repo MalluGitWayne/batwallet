@@ -455,6 +455,7 @@ needs payment alerts	нужны уведомления о платежах	भ�
 Also part of	Также входит в	इसमें भी शामिल है:
 Its money is counted once in your total.	В общей сумме эти деньги считаются один раз.	आपके कुल में यह पैसा एक ही बार गिना जाता है।
 Not addresses, left out:	Не адреса, пропущено:	पता नहीं, छोड़े गए:
+Something went wrong while restoring. What is shown in Wallets was saved.	При восстановлении что-то пошло не так. То, что видно в «Кошельках», сохранено.	रीस्टोर करते समय कुछ गड़बड़ हुई। वॉलेट में जो दिख रहा है वह सेव है।
 That file isn't a Batwallet backup.	Этот файл — не резервная копия Batwallet.	यह फ़ाइल Batwallet बैकअप नहीं है।
 Allow notifications for Batwallet in the phone's settings first.	Сначала разрешите уведомления для Batwallet в настройках телефона.	पहले फ़ोन की सेटिंग्स में Batwallet के लिए सूचनाएँ चालू करें।
 This address has a typo	В этом адресе опечатка	इस पते में गलती है

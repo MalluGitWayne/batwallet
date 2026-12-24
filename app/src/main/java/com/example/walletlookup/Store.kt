@@ -73,12 +73,27 @@ internal fun readActivity(text: String): Pair<List<Seen>, Boolean> {
     return list to (list.size < arr.length())
 }
 
-/** Reads a backup made by [Store.exportJson] (also accepts a bare JSON array of wallets). */
-fun parseBackup(json: String): List<SavedAddress> {
+/** The file isn't one of Batwallet's backups at all (as opposed to one with a bad entry, or cut off). */
+class NotABackupException(cause: Throwable? = null) : Exception("Not a Batwallet backup", cause)
+
+/** The wallet list in a backup file (also a bare JSON array of wallets). Throws [NotABackupException] when there is none. */
+private fun backupWallets(json: String): JSONArray {
     val t = json.trim()
-    val arr = if (t.startsWith("[")) JSONArray(t) else JSONObject(t).getJSONArray("wallets")
+    return try {
+        if (t.startsWith("[")) JSONArray(t) else JSONObject(t).getJSONArray("wallets")
+    } catch (e: org.json.JSONException) {
+        throw NotABackupException(e)
+    }
+}
+
+/**
+ * Reads a backup made by [Store.exportJson] (also accepts a bare JSON array of wallets). Entries that can't be read,
+ * or hold no address, are left out ([backupSkipped]) and never stop the rest.
+ */
+fun parseBackup(json: String): List<SavedAddress> {
+    val arr = backupWallets(json)
     return (0 until arr.length()).mapNotNull<Int, SavedAddress> { i ->
-        val o = arr.getJSONObject(i)
+        val o = arr.optJSONObject(i) ?: return@mapNotNull null
         val address = o.optString("address").trim()
         // Not an address (a damaged or hand-edited file): saving it would only ever show errors.
         if (detect(address) == null) null
@@ -89,10 +104,14 @@ fun parseBackup(json: String): List<SavedAddress> {
 }
 
 /** How many entries of a backup [parseBackup] leaves out because they hold no address. */
-fun backupSkipped(json: String): Int {
-    val t = json.trim()
-    val arr = if (t.startsWith("[")) JSONArray(t) else JSONObject(t).getJSONArray("wallets")
-    return arr.length() - parseBackup(json).size
+fun backupSkipped(json: String): Int = backupWallets(json).length() - parseBackup(json).size
+
+/** What to say when a file couldn't be restored: it's another kind of file, a cut-off backup, or couldn't be read. */
+fun restoreError(text: String, e: Exception): String = when {
+    text.isBlank() -> "Couldn't open the file"
+    e !is NotABackupException -> "Something went wrong while restoring. What is shown in Wallets was saved."
+    text.contains("\"Batwallet\"") && text.contains("\"wallets\"") -> "This backup file is damaged"
+    else -> "That file isn't a Batwallet backup."
 }
 
 /** The Etherscan key saved in a backup file (empty when the backup has none). */
