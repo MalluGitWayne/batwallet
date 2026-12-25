@@ -45,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -1072,6 +1073,14 @@ private fun App(
     // Home's "Add wallet" opens the form on the Wallets tab.
     var addRequest by remember { mutableStateOf(false) }
     val snack = remember { androidx.compose.material3.SnackbarHostState() }
+    // One message for all BSC wallets. It waits while History is open: that page says it itself.
+    val bscLimit by bscLimitHit.collectAsState()
+    LaunchedEffect(bscLimit, historyFor == null) {
+        if (bscLimit && historyFor == null) {
+            snack.showSnackbar(tr(BSC_LIMIT), duration = androidx.compose.material3.SnackbarDuration.Long)
+            bscLimitHit.value = false
+        }
+    }
     /** Says what just happened, with Undo for a few seconds. */
     fun undoable(what: String, undo: () -> Unit) {
         snack.currentSnackbarData?.dismiss()

@@ -453,9 +453,12 @@ private suspend fun historyRaw(raw: String, networks0: Set<String>?): List<Histo
                     safeHistory(c.name) {
                         // Stablecoin transfers plus the network's own coin (ETH, BNB, …), newest first.
                         // BSC: USDT and USDC from Binplorer (seconds); the event-log scan only when it can't answer.
-                        val quick = if (c.name == "BSC") runCatching { bscStableTransfers(a) }.getOrNull() else null
+                        val quickAnswer = if (c.name == "BSC") runCatching { bscStableTransfers(a) } else null
+                        val quick = quickAnswer?.getOrNull()
                         val stable: List<Part> = when {
-                            quick == null -> stableHistory(c, a)
+                            quick == null -> try { stableHistory(c, a) } catch (e: java.io.IOException) {
+                                throw if (overBscLimit(quickAnswer?.exceptionOrNull())) java.io.IOException(BSC_LIMIT) else e
+                            }
                             // Binplorer only has the wallet's latest 100 token transfers (spam counted). Asked for
                             // more (Load more, which starts at 75): the log scan reaches further back, minus what's
                             // already listed. Not for the alerts' own look back (up to 50): that scan is far too
@@ -478,7 +481,10 @@ private suspend fun historyRaw(raw: String, networks0: Set<String>?): List<Histo
                             else -> listOf(quick)
                         }
                         val coin = runCatching { evmNativePage(c.name, c.chainId, c.blockscout, c.routescan, c.txBase, a) }
-                            .getOrElse { notLoaded(EVM_CHAINS.first { it.name == c.name }.sym) }
+                            .getOrElse {
+                                if (c.name == "BSC" && overBscLimit(it)) Part(emptyList(), note = tr(BSC_LIMIT))
+                                else notLoaded(EVM_CHAINS.first { n -> n.name == c.name }.sym)
+                            }
                         historyOf(c.name, stable + coin)
                     }
                 }
@@ -496,10 +502,26 @@ private fun noHistoryNote(network: String) = tr("History for %s isn't available 
 internal inline fun safeHistory(network: String, block: () -> History): History =
     try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { History(network, error = friendlyError(e)) }
 
+internal const val BSC_LIMIT = "BSC history limit reached, try again later"
+
+/** Set when History or Home ran into the free BSC history limit, for one message in the app (which clears it). */
+internal val bscLimitHit = kotlinx.coroutines.flow.MutableStateFlow(false)
+private val bscLimitSaid = java.util.concurrent.atomic.AtomicLong(0L)
+
+/** Whether [e] means the free BSC history limit. The app then says so once an hour at most, not for the alerts' own checks. */
+private fun overBscLimit(e: Throwable?): Boolean {
+    if (e?.message?.contains("429") != true) return false
+    val now = System.currentTimeMillis()
+    val said = bscLimitSaid.get()
+    if (currentRequestBudget() == null && now - said >= Pace.HOUR_MS && bscLimitSaid.compareAndSet(said, now)) bscLimitHit.value = true
+    return true
+}
+
 /** Short, human error text instead of raw server responses. */
 fun friendlyError(e: Exception): String {
     val m = e.message.orEmpty()
     return when {
+        m == BSC_LIMIT -> m
         e is java.net.UnknownHostException || e is java.net.ConnectException -> "No internet connection."
         e is java.net.SocketTimeoutException -> "The service took too long. Pull down to retry."
         m.contains("Rate limited") || m.contains("HTTP 429") -> "Too many requests. Try again in a minute."
