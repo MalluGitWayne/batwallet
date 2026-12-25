@@ -307,6 +307,16 @@ class MainActivity : FragmentActivity() {
         super.onPause()
     }
 
+    /**
+     * Recents opened over the app shows it live, before it is paused or stopped: its content goes as soon as it isn't
+     * in front any more (in split screen it stays, both apps are in use), and comes back with it. From Android 10.
+     */
+    override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
+        super.onTopResumedActivityChanged(isTopResumedActivity)
+        if (isTopResumedActivity) { if (!locked && !relockIfCancelled) showContent() }
+        else if (!isChangingConfigurations && !isInMultiWindowMode && !locked && lockEnabled && canAuthenticate()) hideContent()
+    }
+
     /** With the lock on, the Recents card shows no picture of the app (balances), like a banking app. */
     private fun updateRecentsPreview() {
         val show = !(lockEnabled && canAuthenticate())
