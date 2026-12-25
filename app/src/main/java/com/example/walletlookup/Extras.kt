@@ -254,22 +254,30 @@ private fun stellarHistory(a: String): History {
     val recs = JSONObject(http("https://horizon.stellar.org/accounts/$a/payments?order=desc&limit=$asked"))
         .getJSONObject("_embedded").getJSONArray("records")
     var oldest = 0L
-    val items = (0 until recs.length()).mapNotNull { i ->
+    val items = (0 until recs.length()).flatMap { i ->
         val r = recs.getJSONObject(i)
         runCatching { Instant.parse(r.getString("created_at")).toEpochMilli() }.getOrNull()
             ?.let { oldest = if (oldest == 0L) it else minOf(oldest, it) }
-        val (from, to, amt, sym) = when (r.optString("type")) {
-            "payment" -> listOf(r.optString("from"), r.optString("to"), r.optString("amount"),
-                if (r.optString("asset_type") == "native") "XLM" else r.optString("asset_code"))
-            "create_account" -> listOf(r.optString("funder"), r.optString("account"), r.optString("starting_balance"), "XLM")
-            else -> return@mapNotNull null
-        }
         // Anyone can issue an asset coded "USDC": only the real issuers' coins count (as in the balance).
-        if (sym != "XLM" && (r.optString("type") != "payment" || !isStellarStable(sym, r.optString("asset_issuer")))) return@mapNotNull null
-        val incoming = to == a
+        val moves: List<List<String?>> = when (r.optString("type")) {
+            "payment" -> listOf(listOf(r.optString("from"), r.optString("to"), r.optString("amount"),
+                if (r.optString("asset_type") == "native") "XLM" else stellarStable(r.optString("asset_code"), r.optString("asset_issuer"))))
+            "create_account" -> listOf(listOf(r.optString("funder"), r.optString("account"), r.optString("starting_balance"), "XLM"))
+            // Moved by a contract, as USDT0 is when it comes from another network ("mint": no sender) or goes to one.
+            "invoke_host_function" -> r.optJSONArray("asset_balance_changes").let { c -> (0 until (c?.length() ?: 0)).map { c!!.getJSONObject(it) } }
+                .map { c ->
+                    fun s(name: String) = c.optString(name).ifEmpty { null }
+                    listOf(s("from"), s("to"), c.optString("amount"),
+                        stellarStable(s("asset_code") ?: c.optString("code"), s("asset_issuer") ?: c.optString("issuer")))
+                }.filter { it[0] == a || it[1] == a }
+            else -> emptyList()
+        }
         val hash = r.optString("transaction_hash")
-        Transfer(incoming, BigDecimal(amt), if (incoming) from else to, Instant.parse(r.getString("created_at")).toEpochMilli(),
-            "https://stellar.expert/explorer/public/tx/$hash", hash, from, to, sym)
+        moves.filter { it[3] != null }.map { (from, to, amt, sym) ->
+            val incoming = to == a
+            Transfer(incoming, BigDecimal(amt), if (incoming) from else to, Instant.parse(r.getString("created_at")).toEpochMilli(),
+                "https://stellar.expert/explorer/public/tx/$hash", hash, from, to, sym!!)
+        }
     }
     return historyOf("Stellar", listOf(sourcePage(items, recs.length(), asked, oldest, 200)))
 }
@@ -721,7 +729,7 @@ private fun stellarTokens(a: String): List<TokenBalance> {
     return (0 until balances.length()).mapNotNull { i ->
         val b = balances.getJSONObject(i)
         val code = b.optString("asset_code")
-        if (b.optString("asset_type") == "native" || code.isEmpty() || code in SHOWN_ALREADY) return@mapNotNull null
+        if (b.optString("asset_type") == "native" || code.isEmpty() || code in SHOWN_ALREADY || code == "USDT0") return@mapNotNull null
         val amt = BigDecimal(b.getString("balance"))
         if (amt.signum() == 0) null else TokenBalance("Stellar", code, amt, null)
     }

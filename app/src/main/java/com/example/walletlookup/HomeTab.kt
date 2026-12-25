@@ -500,11 +500,12 @@ private fun Coins(rows: List<Pair<String, String>>, modifier: Modifier) {
     Column(modifier) {
         rows.forEach { (label, value) ->
             Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+                val coin = if (label == FOREIGN_USDT) label else label.substringBefore(" (")
                 if (label != "Status") {
-                    CoinIcon(label.substringBefore(" ("), 24.dp)
+                    CoinIcon(coin, 24.dp)
                     Spacer(Modifier.width(12.dp))
                 }
-                Text(label.substringBefore(" ("), modifier = Modifier.weight(1f))
+                Text(coin, modifier = Modifier.weight(1f))
                 Text(
                     if (label == "Status") value else hideable(value.substringBefore(" · ")),
                     textAlign = TextAlign.End,

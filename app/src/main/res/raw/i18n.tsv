@@ -456,6 +456,7 @@ Couldn't save the file	Не удалось сохранить файл	फ़ा
 Some balances couldn't be refreshed.	Некоторые балансы не удалось обновить.	कुछ बैलेंस रीफ़्रेश नहीं हो सके।
 Only the last day's payments could be loaded.	Удалось загрузить платежи только за последний день.	सिर्फ़ पिछले एक दिन के भुगतान लोड हो सके।
 BSC history limit reached, try again later	Лимит истории BSC исчерпан, попробуйте позже	BSC इतिहास की सीमा पूरी हो गई, बाद में कोशिश करें
+USDT (not issued by Tether)	USDT (выпущен не Tether)	USDT (Tether का जारी किया नहीं)
 %s payments couldn't be loaded.	Не удалось загрузить платежи %s.	%s के भुगतान लोड नहीं हो सके।
 Lookup failed	Не удалось проверить	जाँच नहीं हो सकी
 Couldn't refresh. Showing last saved balances.	Не удалось обновить. Показаны последние сохранённые балансы.	रीफ़्रेश नहीं हो सका। आख़िरी सहेजे गए बैलेंस दिखाए जा रहे हैं।

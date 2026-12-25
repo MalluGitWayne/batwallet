@@ -215,6 +215,57 @@ class AlertEngineTest {
     private val opOld = "0x94b008aa00579c1307b0ef2c499ad98a8ce58e58"
     private val opNew = "0x01bff41798a0bcf287b996046ca68b395dbc1071"
 
+    @Test fun `stellar's usdt0 counts, the other issuer's doesn't, and only new payments alert`() {
+        val a = "GAHK7EEG2WWHVKDNT4CEQFZGKF2LGDSW2IVM4S5DP42RBW3K6BTODB4A"
+        val real = "GATISXX6BZ6NC7IKQBY37CJD4SOZL3CYZJWXEDG6JVIY4WBS6KXJHN6Q"
+        val other = "GCQTGZQQ5G4PTM2GL7CDIFKUBIPEC52BROAQIAPW53XBRJVN6ZJVTG6V"
+        s.saveAddresses(listOf(SavedAddress("St", a)))
+        // 23.2 saw the other issuer's 100 as USDT.
+        s.saveSnapshot(a, mapOf("USDT|Stellar" to BigDecimal(100), "USDC|Stellar" to BigDecimal(0), "XLM|Stellar" to BigDecimal(5)))
+        var usdt0 = "40.0000000"; var records = ""
+        Fake.answer = { u, b -> when {
+            "/payments" in u -> 200 to """{"_embedded":{"records":[$records]}}"""
+            "horizon" in u -> 200 to """{"balances":[{"asset_type":"native","balance":"5.0000000"},
+                {"asset_type":"credit_alphanum12","asset_code":"USDT0","asset_issuer":"$real","balance":"$usdt0"},
+                {"asset_type":"credit_alphanum4","asset_code":"USDT","asset_issuer":"$other","balance":"100.0000000"}]}"""
+            else -> normal(u, b)
+        } }
+        val shown = runBlocking { lookup(a, AddrType.STELLAR, withPrices = false).single() }
+        assertEquals(0, BigDecimal(40).compareTo(shown.usdt))
+        assertEquals("40.00", shown.rows.single { it.first == "USDT (Stellar)" }.second)
+        assertEquals("100.00", shown.rows.single { it.first == FOREIGN_USDT }.second)
+        // First check after the update: 100 to 40 is no payment.
+        check()
+        assertEquals(emptyList<String>(), log(a))
+        // 7 arrive from another network, through the contract: one alert, with its transaction.
+        usdt0 = "47.0000000"
+        records = """{"type":"invoke_host_function","created_at":"${java.time.Instant.now()}","transaction_hash":"${"c".repeat(64)}",
+            "asset_balance_changes":[{"asset_type":"credit_alphanum12","asset_code":"USDT0","asset_issuer":"$real","type":"mint","to":"$a","amount":"7.0000000"}]}"""
+        check()
+        assertEquals(listOf("7 USDT"), log(a))
+        assertEquals("c".repeat(64), s.loadActivity(a).single().hash)
+    }
+
+    @Test fun `on a stellar deposit address only the real usdt is logged`() {
+        val a = "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"
+        s.saveAddresses(listOf(SavedAddress("Ex", a, exchange = true)))
+        var records = ""
+        fun paid(id: String, code: String, issuer: String) = """{"type":"payment","created_at":"${java.time.Instant.now()}","transaction_hash":"${id.repeat(64)}",
+            "from":"$issuer","to":"$a","amount":"25","asset_type":"credit_alphanum12","asset_code":"$code","asset_issuer":"$issuer"}"""
+        Fake.answer = { u, b -> when {
+            "/payments" in u -> 200 to """{"_embedded":{"records":[$records]}}"""
+            "horizon" in u -> 200 to """{"balances":[{"asset_type":"native","balance":"5.0000000"}]}"""
+            else -> normal(u, b)
+        } }
+        val shown = runBlocking { lookup(a, AddrType.STELLAR, withPrices = false) }
+        s.saveCache(a, Cached(shown, System.currentTimeMillis()))
+        fullCheckDue(); check(); later()
+        records = paid("d", "USDT0", "GATISXX6BZ6NC7IKQBY37CJD4SOZL3CYZJWXEDG6JVIY4WBS6KXJHN6Q") + "," +
+            paid("e", "USDT", "GCQTGZQQ5G4PTM2GL7CDIFKUBIPEC52BROAQIAPW53XBRJVN6ZJVTG6V")
+        fullCheckDue(); check()
+        assertEquals(listOf("25 USDT"), log(a))
+    }
+
     @Test fun `optimism's newer usdt counts, is no payment after the update, and alerts from then on`() {
         val a = address(); val w = "$a@Optimism"
         s.saveAddresses(listOf(SavedAddress("O", w)))

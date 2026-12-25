@@ -887,14 +887,22 @@ private fun cosmos(a: String): ChainResult {
 
 // ---------- Stellar (Horizon) ----------
 
-/** The real stablecoins on Stellar: asset code → issuer (Circle's USDC, Tether's USDT). */
-private val STELLAR_ISSUERS = mapOf(
-    "USDC" to "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
-    "USDT" to "GCQTGZQQ5G4PTM2GL7CDIFKUBIPEC52BROAQIAPW53XBRJVN6ZJVTG6V",
+/** A "USDT" on Stellar that isn't Tether's. The app once took it for the real one, so it still shows, without a value. */
+internal const val FOREIGN_USDT = "USDT (not issued by Tether)"
+
+/**
+ * The stablecoins on Stellar: "asset code:issuer" → what the app calls it. USDC is Circle's. USDT0 is the official
+ * USDT there (docs.usdt0.to, deployments): a classic asset; its contract CBSJZEIO…26YF is only the network's own
+ * wrapper around it, so an account has one balance of it, however it was sent.
+ */
+private val STELLAR_STABLES = mapOf(
+    "USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN" to "USDC",
+    "USDT0:GATISXX6BZ6NC7IKQBY37CJD4SOZL3CYZJWXEDG6JVIY4WBS6KXJHN6Q" to "USDT",
+    "USDT:GCQTGZQQ5G4PTM2GL7CDIFKUBIPEC52BROAQIAPW53XBRJVN6ZJVTG6V" to FOREIGN_USDT,
 )
 
-/** True for Circle's USDC or Tether's USDT on Stellar; false for any other asset, whatever its code. */
-internal fun isStellarStable(code: String, issuer: String): Boolean = STELLAR_ISSUERS[code] == issuer
+/** What a Stellar asset is here ("USDC", "USDT", [FOREIGN_USDT]), or null for any other asset, whatever its code. */
+internal fun stellarStable(code: String, issuer: String): String? = STELLAR_STABLES["$code:$issuer"]
 
 private fun stellar(a: String): ChainResult {
     val j = try {
@@ -909,15 +917,17 @@ private fun stellar(a: String): ChainResult {
     val balances = j.getJSONArray("balances")
     var xlm = BigDecimal.ZERO
     val stables = mutableListOf<Pair<String, BigDecimal>>()
+    val extra = mutableListOf<Pair<String, String>>()
     for (i in 0 until balances.length()) {
         val b = balances.getJSONObject(i)
-        if (b.getString("asset_type") == "native") xlm = BigDecimal(b.getString("balance"))
+        if (b.getString("asset_type") == "native") { xlm = BigDecimal(b.getString("balance")); continue }
         // Anyone can issue an asset called USDT or USDC on Stellar: only the real issuers' count.
-        else if (isStellarStable(b.optString("asset_code"), b.optString("asset_issuer"))) {
-            stables += "${b.getString("asset_code")} (Stellar)" to BigDecimal(b.getString("balance"))
-        }
+        val sym = stellarStable(b.optString("asset_code"), b.optString("asset_issuer")) ?: continue
+        val held = BigDecimal(b.getString("balance"))
+        if (sym != FOREIGN_USDT) stables += "$sym (Stellar)" to held
+        else if (held.signum() > 0) extra += sym to fmt2(held)
     }
-    return build("Stellar", "XLM", "stellar", xlm, stables, activity = true)
+    return build("Stellar", "XLM", "stellar", xlm, stables, extra, activity = true)
 }
 
 // ---------- Algorand (AlgoNode) ----------
@@ -1109,6 +1119,7 @@ fun isCoinDust(amount: BigDecimal, symbol: String): Boolean =
 
 /** A transfer's value in USD: stablecoins at face value, coins at the latest known price; null without a price. */
 fun transferUsd(amount: BigDecimal, symbol: String): BigDecimal? {
+    if (symbol == FOREIGN_USDT) return null
     val sym = symbol.uppercase()
     if (sym.startsWith("USD") || sym == "DAI") return amount
     val price = knownPrices()[SYM_GECKO[sym] ?: return null] ?: return null
@@ -1121,7 +1132,7 @@ fun transferUsd(amount: BigDecimal, symbol: String): BigDecimal? {
  */
 fun transferValue(amount: BigDecimal, symbol: String): String {
     val usd = transferUsd(amount, symbol)
-        ?: return (if (symbol.uppercase().startsWith("USD")) fmt2(amount) else fmt(amount)) + " " + symbol
+        ?: return (if (symbol.uppercase().startsWith("USD")) fmt2(amount) else fmt(amount)) + " " + (if (symbol == FOREIGN_USDT) tr(symbol) else symbol)
     // Tiny moves (fees, dust) read "< 0.01 USDT" rather than a misleading "0.00 USDT". (A rate that never loaded
     // is treated as 1, so this can't divide by zero.)
     val rate = fiatRate.takeIf { it > 0 } ?: 1.0

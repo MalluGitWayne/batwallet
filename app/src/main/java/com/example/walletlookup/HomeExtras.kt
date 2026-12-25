@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
@@ -144,6 +145,9 @@ fun DepositsCard(items: List<Triple<SavedAddress, String, Transfer>>) {
     }
 }
 
+/** Keeps the one long coin name ([FOREIGN_USDT]) on several lines, so the sender beside it stays readable. */
+internal fun amountWidth(symbol: String): Modifier = if (symbol == FOREIGN_USDT) Modifier.widthIn(max = 140.dp) else Modifier
+
 /** Latest transfers across your wallets. Tap one for its full details. */
 @Composable
 fun RecentTxSection(
@@ -202,7 +206,8 @@ fun RecentTxSection(
                         Spacer(Modifier.width(Space.s))
                         // In your chosen currency; the coin amount is on the transaction's page.
                         Text((if (t.incoming) "+" else "−") + hideable(transferValue(t.amount, t.symbol)),
-                            fontWeight = FontWeight.SemiBold, color = if (t.incoming) InGreen else OutRed)
+                            fontWeight = FontWeight.SemiBold, color = if (t.incoming) InGreen else OutRed,
+                            modifier = amountWidth(t.symbol), textAlign = androidx.compose.ui.text.style.TextAlign.End)
                     }
                 }
             }

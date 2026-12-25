@@ -553,8 +553,9 @@ private fun TransferRow(t: Transfer, network: String, names: Map<String, String>
             // In your chosen currency, like Home; the coin amount is on the transaction's page.
             Text(
                 (if (t.incoming) "+" else "−") + hideable(transferValue(t.amount, t.symbol)),
-                fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
+                fontWeight = FontWeight.SemiBold, maxLines = if (t.symbol == FOREIGN_USDT) 3 else 1, softWrap = t.symbol == FOREIGN_USDT,
                 color = if (t.incoming) InGreen else OutRed,
+                modifier = amountWidth(t.symbol), textAlign = androidx.compose.ui.text.style.TextAlign.End,
             )
         }
     }

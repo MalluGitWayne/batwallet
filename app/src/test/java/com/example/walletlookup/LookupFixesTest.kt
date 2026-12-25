@@ -53,11 +53,12 @@ class LookupFixesTest {
     }
 
     @Test fun stellarStablecoinsOnlyFromTheirRealIssuers() {
-        assertTrue(isStellarStable("USDC", "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"))
-        assertTrue(isStellarStable("USDT", "GCQTGZQQ5G4PTM2GL7CDIFKUBIPEC52BROAQIAPW53XBRJVN6ZJVTG6V"))
-        assertFalse(isStellarStable("USDT", "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"))
-        assertFalse(isStellarStable("USDC", "GAHK7EEG2WWHVKDNT4CEQFZGKF2LGDSW2IVM4S5DP42RBW3K6BTODB4A"))
-        assertFalse(isStellarStable("XLM", ""))
+        assertEquals("USDC", stellarStable("USDC", "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"))
+        assertEquals("USDT", stellarStable("USDT0", "GATISXX6BZ6NC7IKQBY37CJD4SOZL3CYZJWXEDG6JVIY4WBS6KXJHN6Q"))
+        assertEquals(FOREIGN_USDT, stellarStable("USDT", "GCQTGZQQ5G4PTM2GL7CDIFKUBIPEC52BROAQIAPW53XBRJVN6ZJVTG6V"))
+        assertEquals(null, stellarStable("USDT", "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"))
+        assertEquals(null, stellarStable("USDC", "GAHK7EEG2WWHVKDNT4CEQFZGKF2LGDSW2IVM4S5DP42RBW3K6BTODB4A"))
+        assertEquals(null, stellarStable("XLM", ""))
     }
 
     @Test fun resultsBuiltBeforePricesArePricedAfterwards() {

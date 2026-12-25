@@ -403,7 +403,8 @@ object Alerts {
         // Logged without details yet: each stands for one transfer of its amount.
         val waiting = logged.filter { it.hash == null }.toMutableList()
         return found.flatMap { h -> h.items.map { h.network to it } }.filter { (net, t) ->
-            t.incoming && t.hash != null && t.time >= since && legOf(t) !in taken && !isCoinDust(t.amount, t.symbol) &&
+            // Another issuer's USDT on Stellar has no value: never logged as a payment, like in the balance check.
+            t.incoming && t.symbol != FOREIGN_USDT && t.hash != null && t.time >= since && legOf(t) !in taken && !isCoinDust(t.amount, t.symbol) &&
                 waiting.indexOfFirst { it.symbol.equals(t.symbol, true) && it.network == net && it.amount.compareTo(t.amount) == 0 }
                     .let { i -> if (i >= 0) waiting.removeAt(i); i < 0 }
         }.groupBy({ (net, t) -> t.symbol.uppercase() + "|" + net }, { it.second })
@@ -915,6 +916,8 @@ internal fun renewKeys(address: String, snap: Map<String, BigDecimal>): List<Str
     if (snap["USDT|Tron"]?.signum() == 0 && snap["TRX|Tron"]?.signum() == 0) add("USDT|Tron")
     // Optimism: only the older of its two USDT contracts was counted.
     if ("USDT|Optimism" in snap) add("USDT|Optimism")
+    // Stellar: another issuer's USDT was counted, and the real one (USDT0) wasn't.
+    if ("USDT|Stellar" in snap) add("USDT|Stellar")
 }
 
 /**
