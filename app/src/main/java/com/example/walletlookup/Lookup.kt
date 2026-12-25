@@ -891,17 +891,15 @@ private fun cosmos(a: String): ChainResult {
 internal const val FOREIGN_USDT = "USDT (not issued by Tether)"
 
 /**
- * The stablecoins on Stellar: "asset code:issuer" → what the app calls it. USDC is Circle's. USDT0 is the official
- * USDT there (docs.usdt0.to, deployments): a classic asset; its contract CBSJZEIO…26YF is only the network's own
- * wrapper around it, so an account has one balance of it, however it was sent.
+ * The stablecoins on Stellar: "asset code:issuer" → what the app calls it. USDC is Circle's. USDT0 (issuer GATISXX6…HN6Q)
+ * isn't here: its issuer account names no home domain, so it isn't counted as USDT until that is settled.
  */
 private val STELLAR_STABLES = mapOf(
     "USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN" to "USDC",
-    "USDT0:GATISXX6BZ6NC7IKQBY37CJD4SOZL3CYZJWXEDG6JVIY4WBS6KXJHN6Q" to "USDT",
     "USDT:GCQTGZQQ5G4PTM2GL7CDIFKUBIPEC52BROAQIAPW53XBRJVN6ZJVTG6V" to FOREIGN_USDT,
 )
 
-/** What a Stellar asset is here ("USDC", "USDT", [FOREIGN_USDT]), or null for any other asset, whatever its code. */
+/** What a Stellar asset is here ("USDC", [FOREIGN_USDT]), or null for any other asset, whatever its code. */
 internal fun stellarStable(code: String, issuer: String): String? = STELLAR_STABLES["$code:$issuer"]
 
 private fun stellar(a: String): ChainResult {

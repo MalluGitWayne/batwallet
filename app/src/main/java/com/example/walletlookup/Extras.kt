@@ -263,7 +263,7 @@ private fun stellarHistory(a: String): History {
             "payment" -> listOf(listOf(r.optString("from"), r.optString("to"), r.optString("amount"),
                 if (r.optString("asset_type") == "native") "XLM" else stellarStable(r.optString("asset_code"), r.optString("asset_issuer"))))
             "create_account" -> listOf(listOf(r.optString("funder"), r.optString("account"), r.optString("starting_balance"), "XLM"))
-            // Moved by a contract, as USDT0 is when it comes from another network ("mint": no sender) or goes to one.
+            // Moved by a contract, e.g. when a coin comes from another network ("mint": no sender) or goes to one.
             "invoke_host_function" -> r.optJSONArray("asset_balance_changes").let { c -> (0 until (c?.length() ?: 0)).map { c!!.getJSONObject(it) } }
                 .map { c ->
                     fun s(name: String) = c.optString(name).ifEmpty { null }
@@ -729,7 +729,7 @@ private fun stellarTokens(a: String): List<TokenBalance> {
     return (0 until balances.length()).mapNotNull { i ->
         val b = balances.getJSONObject(i)
         val code = b.optString("asset_code")
-        if (b.optString("asset_type") == "native" || code.isEmpty() || code in SHOWN_ALREADY || code == "USDT0") return@mapNotNull null
+        if (b.optString("asset_type") == "native" || code.isEmpty() || code in SHOWN_ALREADY) return@mapNotNull null
         val amt = BigDecimal(b.getString("balance"))
         if (amt.signum() == 0) null else TokenBalance("Stellar", code, amt, null)
     }
