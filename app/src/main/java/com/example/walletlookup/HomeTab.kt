@@ -263,7 +263,8 @@ internal fun HomeTab(
             // Keyed by address, so its open Details don't carry over to the next address.
             if (type != null) item(key = "safety:$address") {
                 SafetyCard(safety, safetyLoading || loading && results.isEmpty(), twin, savedWallet, platform, unused, unanswered,
-                    error = safetyError, retrying = loading || safetyLoading, onRetry = onRetrySafety)
+                    error = safetyError, retrying = loading || safetyLoading, onRetry = onRetrySafety,
+                    noScamList = type.label.takeUnless { scamListCovers(type) })
             }
             // Exchange identity (badge, name, balance warning) or, for a very busy business / bot address, a red
             // warning, shown above the balance so it's read first.

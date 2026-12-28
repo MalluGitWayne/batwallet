@@ -1143,6 +1143,12 @@ suspend fun safety(raw: String, hist: List<History>, active: Set<String> = empty
 private const val GOPLUS_OK = 1
 private const val GOPLUS_RATE_LIMITED = 4029
 
+/** Whether a free scam list covers this kind of address. Where none does, a check that found nothing is no all-clear. */
+internal fun scamListCovers(type: AddrType): Boolean = when (type) {
+    AddrType.EVM, AddrType.TRON, AddrType.TON -> true
+    else -> false
+}
+
 private fun scamDatabase(a: String, type: AddrType): Check? = try {
     when (type) {
         AddrType.EVM, AddrType.TRON -> {

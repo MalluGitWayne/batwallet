@@ -87,6 +87,8 @@ fun SafetyCard(
     /** The check, or the balances it needs, is running again: Retry shows "Checking again…". */
     retrying: Boolean = false,
     onRetry: (() -> Unit)? = null,
+    /** What the address is on when no scam list covers it ("Solana"): nothing found is then no all-clear. */
+    noScamList: String? = null,
 ) {
     var open by remember { mutableStateOf(false) }
     val incomplete = unanswered.isNotEmpty()
@@ -109,6 +111,7 @@ fun SafetyCard(
         safety.level == Level.WARN -> shown.firstOrNull { it.level == Level.WARN && it.title != NO_ACTIVITY_TITLE }?.title
             ?: "New or unused address"
         failures.isNotEmpty() -> "Some checks didn't run"
+        noScamList != null -> "Not checked for scams"
         else -> "No red flags found"
     }
     // One look per state: solid red = don't send, orange = caution, green mark = clean, grey = checking or incomplete.
@@ -119,6 +122,8 @@ fun SafetyCard(
         danger -> Triple(Tone.Danger, R.drawable.ic_octagon_x, "Don't send money here")
         notActivated -> Triple(Tone.Caution, R.drawable.ic_triangle_alert, "Not activated yet")
         // Your own wallet or contact: green once the checks found nothing wrong (grey while checking).
+        // A contact where no scam list exists stays grey: you know them, but nobody checked the address.
+        savedWallet?.contact == true && noScamList != null && safety != null && safety.level < Level.WARN -> Triple(Tone.Neutral, unknown, verdict)
         savedWallet != null -> Triple(if (safety != null && safety.level != Level.BAD) Tone.Good else Tone.Neutral,
             if (safety != null) R.drawable.ic_shield_check else unknown, verdict)
         // Grey, not green: a network didn't answer, so the all-clear would only cover part of the address.
@@ -127,13 +132,20 @@ fun SafetyCard(
         safety.level == Level.WARN -> Triple(Tone.Caution, R.drawable.ic_triangle_alert, verdict)
         // Grey too when part of the check couldn't run: "no red flags" would only cover what did.
         failures.isNotEmpty() -> Triple(Tone.Neutral, unknown, verdict)
+        noScamList != null -> Triple(Tone.Neutral, unknown, verdict)
         else -> Triple(Tone.Good, R.drawable.ic_shield_check, verdict)
     }
     val subtitle = when {
         twin != null -> tr(verdict) + ". " + tr("Different address made to look like yours. Don't send money to it.")
         badCheck != null -> tr(verdict) + ". " + tr(badCheck.detail) // the reason itself: a scam report, a freeze…
         notActivated -> "This address has never received or sent anything. Double-check it before sending money."
-        else -> platform?.let { tr("Platform:") + " " + it.display }
+        else -> listOfNotNull(
+            // Said on the card itself, not only under Details. Not for your own wallets: nothing to warn about there.
+            noScamList?.takeIf { safety != null && (savedWallet == null || savedWallet.contact) }?.let {
+                tr("Free scam lists don't cover %s yet. Rely on the other checks and only send to people you trust.").replace("%s", it)
+            },
+            platform?.let { tr("Platform:") + " " + it.display },
+        ).joinToString("\n").ifEmpty { null }
     }
     // What couldn't be checked and why, each as (what, reason).
     val problems = buildList {
@@ -155,7 +167,7 @@ fun SafetyCard(
         // Anything to worry about is always listed; the passed checks wait under Details.
         // What the banner itself already says isn't repeated under it.
         val said = if (twin == null) badCheck else null
-        shown.filter { it !== said && it.title != title && (open || it.level == Level.BAD || it.level == Level.WARN) }.forEach { c ->
+        shown.filter { it !== said && it.title != title && subtitle?.contains(it.detail) != true && (open || it.level == Level.BAD || it.level == Level.WARN) }.forEach { c ->
             Row(Modifier.padding(top = 12.dp)) {
                 BatIcon(levelIcon(c.level), size = 20.dp, tint = if (danger) ink else levelColor(c.level),
                     modifier = Modifier.padding(horizontal = if (danger) Space.xs else 2.dp)) // in line with the icon above
