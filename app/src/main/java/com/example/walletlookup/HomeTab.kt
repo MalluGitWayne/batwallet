@@ -250,6 +250,7 @@ internal fun HomeTab(
                             Spacer(Modifier.width(Space.s))
                             BatIcon(R.drawable.ic_copy, size = 16.dp, tint = Muted)
                         }
+                        savedWallet?.let { LastChecked(it) }
                     }
                 }
             }

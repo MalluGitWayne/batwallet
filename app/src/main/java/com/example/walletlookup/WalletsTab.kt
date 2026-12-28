@@ -513,6 +513,7 @@ private fun WalletRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
+            LastChecked(item, onlyOverdue = true)
         }
         Spacer(Modifier.width(Space.s))
         // What it holds in total; the wallet page breaks it down by coin. Contacts show theirs too.

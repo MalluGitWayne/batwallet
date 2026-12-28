@@ -83,6 +83,33 @@ class AlertEngineTest {
         assertEquals(emptyList<String>(), log(w))
     }
 
+    @Test fun `each wallet says when it was last really checked`() {
+        val (a, w) = wallet(); val (b, w2) = wallet("Two"); chain[a] = Held("100"); chain[b] = Held("5")
+        val archived = SavedAddress("Old", "${address()}@BSC", archived = true); s.saveAddresses(s.loadAddresses() + archived)
+        assertEquals(0L, Alerts.lastAnswered(c, w))
+        val t = System.currentTimeMillis(); check()
+        val first = Alerts.lastAnswered(c, w)
+        assertTrue(first >= t && Alerts.lastAnswered(c, w2) >= t)
+        // One wallet's network stops answering: its time stands still, the other's goes on.
+        Thread.sleep(5)
+        Fake.answer = { u, body -> if ("bsc" in u && a.drop(2) in body.lowercase()) 503 to "down" else normal(u, body) }
+        check()
+        assertEquals(first, Alerts.lastAnswered(c, w)); assertTrue(Alerts.lastAnswered(c, w2) > first)
+        // Back again, with a payment to log: that counts as checked too.
+        Fake.answer = normal; chain[a] = Held("150"); check()
+        assertEquals(listOf("50 USDT"), log(w)); assertTrue(Alerts.lastAnswered(c, w) > first)
+        assertTrue(!Alerts.watches(archived)); assertEquals(0L, Alerts.lastAnswered(c, archived.address))
+        // Alerts off: nothing is checked, so the time doesn't move.
+        val last = Alerts.lastAnswered(c, w); s.alertsEnabled = false; Thread.sleep(5); check()
+        assertEquals(last, Alerts.lastAnswered(c, w))
+    }
+
+    @Test fun `overdue depends on the alert mode`() {
+        val min = 60_000L; val now = 1000 * min
+        assertEquals(listOf(false, true, true), listOf(now - 14 * min, now - 16 * min, 0L).map { Alerts.overdue(it, now, instant = true) })
+        assertEquals(listOf(false, true, true), listOf(now - 59 * min, now - 61 * min, 0L).map { Alerts.overdue(it, now, instant = false) })
+    }
+
     @Test fun `a real send is logged in the same check`() {
         val (a, w) = wallet(); chain[a] = Held("100"); check()
         chain[a] = Held("0", bnb = "0.9999")

@@ -159,12 +159,25 @@ object Alerts {
     fun somethingToWatch(context: Context): Boolean = runCatching {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
         val online = cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-        online && Store(context).loadAddresses().any { !it.contact && !it.archived && knownPlatform(it.address) == null }
+        online && Store(context).loadAddresses().any(::watches)
     }.getOrDefault(true)
 
     /** When a background check (15-minute job, charging loop or instant mode) last ran; 0 if never. */
     fun lastCheck(context: Context): Long =
         context.getSharedPreferences("alerts", Context.MODE_PRIVATE).getLong("last_check", 0L)
+
+    /**
+     * When the payment check last got an answer from every network [address] has money or activity on; 0 if never.
+     * A round that couldn't reach one of them doesn't count: a payment there would have gone unseen.
+     */
+    fun lastAnswered(context: Context, address: String): Long =
+        context.getSharedPreferences("alerts", Context.MODE_PRIVATE).getLong("answered:$address", 0L)
+
+    /** Whether payment alerts look at this wallet at all: not contacts, archived ones or an exchange's own wallets. */
+    fun watches(w: SavedAddress): Boolean = !w.contact && !w.archived && knownPlatform(w.address) == null
+
+    /** Not checked for clearly longer than the alert mode allows: its payments may be going unseen. */
+    fun overdue(last: Long, now: Long, instant: Boolean): Boolean = now - last > (if (instant) 15 else 60) * 60_000L
 
     /** A background check: what Settings shows as "Last checked" (the app's own checks while open don't count). */
     suspend fun checkInBackground(context: Context) {
@@ -381,7 +394,7 @@ object Alerts {
     private fun stillSaved(store: Store, address: String) = store.loadAddresses().any { it.address == address }
 
     /** What the "alerts" file keeps per wallet, by the start of its key. */
-    private val PER_WALLET = listOf("checked:", "missing:", "deposits:")
+    private val PER_WALLET = listOf("checked:", "missing:", "deposits:", "answered:")
 
     /**
      * An exchange empties your deposit address itself, often before the next check: the balance is then the same as
@@ -598,11 +611,12 @@ object Alerts {
         if (full) lastFullCheck = runAt
         checkRuns++
         // Known exchange wallets (Binance's own, say) move other people's money every few seconds: nothing to alert.
-        val wallets = store.loadAddresses().filter { !it.contact && !it.archived && knownPlatform(it.address) == null }
+        val wallets = store.loadAddresses().filter(::watches)
         askTogether(wallets)
         // Check times live in the small "alerts" file (written once per round), not in the big wallets file.
         val checkedPrefs = context.getSharedPreferences("alerts", Context.MODE_PRIVATE)
         val checkedNow = mutableListOf<String>()
+        val answeredNow = mutableListOf<String>()
         var renew = store.toRenew(wallets)
         for (w in wallets) {
             val used = if (full) null else store.loadCache(w.address)?.results
@@ -627,6 +641,10 @@ object Alerts {
             }
             var fresh = read?.balances.orEmpty()
             if (read == null || fresh.isEmpty()) continue
+            // Every network this wallet is used on answered (see [lastAnswered]).
+            val needed = store.loadCache(w.address)?.results.orEmpty().filter { it.active && it.error == null }.map { it.network } +
+                saved0.orEmpty().filterValues { it.signum() != 0 }.keys.map { it.substringAfter("|") }
+            if (if (needed.isEmpty()) read.failed.isEmpty() else fresh.keys.map { it.substringAfter("|") }.containsAll(needed)) answeredNow += w.address
             if (saved0 == null) {
                 // First check: just remember the starting balances, and which networks still owe theirs.
                 if (stillSaved(store, w.address)) store.saveSnapshot(w.address, fresh)
@@ -868,9 +886,10 @@ object Alerts {
         }
         // One small write per round: when each unchanged wallet was looked at (the round's start, so nothing that
         // arrived during it is skipped), and no entries kept for wallets that are gone.
-        if (checkedNow.isNotEmpty()) {
+        if (checkedNow.isNotEmpty() || answeredNow.isNotEmpty()) {
             val edit = checkedPrefs.edit()
             checkedNow.forEach { edit.putLong("checked:$it", runAt) }
+            answeredNow.forEach { edit.putLong("answered:$it", runAt) }
             val live = wallets.mapTo(HashSet()) { it.address }
             checkedPrefs.all.keys.filter { k -> PER_WALLET.any { k.startsWith(it) && k.removePrefix(it) !in live } }.forEach { edit.remove(it) }
             edit.apply()

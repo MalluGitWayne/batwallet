@@ -24,11 +24,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 
 /** Recognisable tokens beyond USDT/USDC and the native coin. Not counted in totals. */
 @Composable
@@ -71,6 +75,34 @@ private fun SectionHeader(title: String, action: String? = null, onAction: () ->
 @Composable
 fun BackupBanner(days: Int, onClick: () -> Unit) {
     QuietLine(if (days == 0) tr("No backup yet") else tr("No backup for %d days").replace("%d", days.toString()), "Export", onClick)
+}
+
+/**
+ * When payment alerts last checked [wallet], in orange once that's too long ago or never happened. [onlyOverdue]: shown
+ * only then (the Wallets list). Nothing while alerts are off, or for a wallet they don't watch.
+ */
+@Composable
+internal fun LastChecked(wallet: SavedAddress, onlyOverdue: Boolean = false) {
+    if (!Alerts.watches(wallet)) return
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    fun read(): Pair<String, Boolean>? {
+        val store = Store(context)
+        if (!store.alertsEnabled) return null
+        val last = Alerts.lastAnswered(context, wallet.address)
+        // Shorter in the list, where it has to fit beside the balance.
+        return (if (last == 0L) tr(if (onlyOverdue) "Not checked yet" else "Not checked for payments yet")
+            else tr(if (onlyOverdue) "Last checked" else "Last checked for payments") + " " + ago(last)) to
+            Alerts.overdue(last, System.currentTimeMillis(), store.instantAlerts)
+    }
+    var line by remember(wallet.address) { mutableStateOf(read()) }
+    // Read again now and then while on screen: a check may have run, and "5 min ago" grows.
+    LaunchedEffect(wallet.address, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { while (true) { line = read(); kotlinx.coroutines.delay(10_000) } }
+    }
+    line?.takeIf { it.second || !onlyOverdue }?.let { (text, overdue) ->
+        Text(text, style = MaterialTheme.typography.bodySmall, color = if (overdue) Caution else Muted, translate = false)
+    }
 }
 
 /** Addresses you checked recently that aren't saved. */
