@@ -1360,6 +1360,7 @@ private fun App(
                         // The backup's folder order: yours stays, folders only the backup knew are added after it.
                         groupOrder = store.importGroupOrder(json)
                         store.importTxNotes(json)
+                        store.importPayments(json)
                         syncAll()
                         added.size
                     },

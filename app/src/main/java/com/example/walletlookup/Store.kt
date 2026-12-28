@@ -230,13 +230,41 @@ class Store(context: Context) {
 
     /** Replaces the wallet's detected payments (e.g. after filling in details found later). */
     fun saveActivity(address: String, list: List<Seen>) {
-        val all = list.take(500)
+        prefs.edit().putString("activity:$address", activityJson(list.take(500)).toString()).apply()
+    }
+
+    /** A payment log as it's stored, and as a backup carries it ([readActivity] reads it back). */
+    private fun activityJson(list: List<Seen>): JSONArray {
         val arr = JSONArray()
-        all.forEach {
+        list.forEach {
             arr.put(JSONObject().put("sym", it.symbol).put("net", it.network).put("amt", it.amount.toPlainString()).put("t", it.time)
                 .put("hash", it.hash ?: "").put("from", it.from ?: "").put("to", it.to ?: ""))
         }
-        prefs.edit().putString("activity:$address", arr.toString()).apply()
+        return arr
+    }
+
+    /** Every wallet's payment log for a backup, by the address it's saved under; wallets without payments are left out. */
+    private fun paymentsJson(): JSONObject = JSONObject().apply {
+        loadAddresses().forEach { w -> loadActivity(w.address).takeIf { it.isNotEmpty() }?.let { put(w.address, activityJson(it)) } }
+    }
+
+    /**
+     * Adds a backup's payment logs to the wallets saved here (older backups have none). A payment both have is kept
+     * once ([distinctPayments]); an entry that can't be read is left out. Nothing here ever notifies.
+     */
+    fun importPayments(json: String) {
+        val logs = runCatching { JSONObject(json.trim()).optJSONObject("payments") }.getOrNull() ?: return
+        val mine = loadAddresses().associateBy { sameKey(it.address) }
+        for (address in logs.keys()) {
+            val w = mine[sameKey(address)] ?: continue
+            val theirs = readActivity(logs.optJSONArray(address)?.toString() ?: continue).first
+            if (theirs.isEmpty()) continue
+            synchronized(ACTIVITY_LOCK) {
+                val all = distinctPayments(listOf(w to loadActivity(w.address), w to theirs)).map { it.second }
+                saveActivity(w.address, all.sortedByDescending { it.time })
+            }
+        }
+        TotalWidget.refresh(appContext)
     }
 
     fun loadActivity(address: String): List<Seen> {
@@ -524,7 +552,7 @@ class Store(context: Context) {
     }
 
     /**
-     * Saved wallets and settings as a JSON backup file. [withKeys]: also your API keys; only for a file that gets a
+     * Saved wallets, their payment history and settings as a JSON backup file. [withKeys]: also your API keys; only for a file that gets a
      * password, since anyone can read the others.
      */
     fun exportJson(withKeys: Boolean = false): String {
@@ -537,7 +565,7 @@ class Store(context: Context) {
         return JSONObject().put("app", "Batwallet").put("version", 2).put("wallets", arr)
             .put("group_order", JSONArray(groupOrder)).put("settings", settingsJson())
             .apply { if (withKeys) put("etherscan_key", etherscanKey).put("trongrid_key", tronKey) }
-            .put("tx_notes", JSONObject(txNotes())).toString(2)
+            .put("tx_notes", JSONObject(txNotes())).put("payments", paymentsJson()).toString(2)
     }
 
     var alertsEnabled: Boolean

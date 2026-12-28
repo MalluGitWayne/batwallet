@@ -102,6 +102,42 @@ class DataSafetyTest {
         assertEquals(0, backupSkipped(s.exportJson()))
     }
 
+    @Test fun `a backup brings the payment history to a new phone, once`() {
+        val old = Store(FakeContext())
+        old.saveAddresses(listOf(SavedAddress("Main", w), SavedAddress("Old", tron, archived = true), SavedAddress("Empty", "0x2222222222222222222222222222222222222222")))
+        // Two equal payments without details are two payments; a sent one keeps its sign, sender and receiver.
+        val same = Seen("USDT", "BSC", BigDecimal("5"), 50_000_000L)
+        val mine = listOf(Seen("USDT", "BSC", BigDecimal("-12.345678"), 90_000_000L, "0xabc", "0xfrom", "0xto"), same, same)
+        old.addActivity(w, mine)
+        old.addActivity(tron, listOf(Seen("TRX", "Tron", BigDecimal("7"), 3000L, "t1")))
+        val file = BackupCrypto.decrypt(BackupCrypto.encrypt(old.exportJson(), "pw"), "pw")
+
+        val s = Store(FakeContext())
+        fun restore(json: String) { s.saveAddresses((s.loadAddresses() + parseBackup(json)).distinctBy { sameKey(it.address) }); s.importPayments(json) }
+        restore(file)
+        assertEquals(mine, s.loadActivity(w))
+        assertEquals(old.loadActivity(tron), s.loadActivity(tron))
+        assertEquals(paymentTotals(old, 0, Long.MAX_VALUE).let { it.inCount to it.outCount }, paymentTotals(s, 0, Long.MAX_VALUE).let { it.inCount to it.outCount })
+        // Restored again, and after this phone logged one of its own: nothing double, nothing lost, newest first.
+        val new = Seen("USDT", "BSC", BigDecimal(1), 99_000_000L, "0xnew")
+        s.addActivity(w, listOf(new))
+        restore(file)
+        assertEquals(listOf(new) + mine, s.loadActivity(w))
+    }
+
+    @Test fun `a damaged or foreign payment history never stops a restore`() {
+        val s = Store(FakeContext()); s.saveAddresses(listOf(SavedAddress("Main", w)))
+        s.addActivity(w, log(1))
+        for (bad in listOf("5", "null", "[]", "{}", "{\"$w\":7}", "{\"$tron\":[{\"sym\":\"USDT\"}]}")) s.importPayments("{\"wallets\":[],\"payments\":$bad}")
+        s.importPayments("nonsense"); s.importPayments(v232)
+        assertEquals(log(1), s.loadActivity(w))
+        // One bad entry: the good one beside it still comes in, under the wallet's own spelling of the address.
+        val a = "0x" + "aB".repeat(20) + "@BSC"
+        s.saveAddresses(s.loadAddresses() + SavedAddress("Mixed", a)); s.addActivity(a, log(1))
+        s.importPayments("""{"payments":{"${"0x" + "ab".repeat(20)}@BSC":[{"sym":"USDT"},{"sym":"USDT","net":"BSC","amt":"3","t":9000,"hash":"0x3"}]}}""")
+        assertEquals(listOf("0x3", "0x1"), s.loadActivity(a).map { it.hash })
+    }
+
     @Test fun `one bad setting never stops the others`() {
         val s = Store(FakeContext())
         s.importSettings("""{"settings":{"theme":"PINK","language":7,"wallet_sort":null,"alert_min":"x","big_payment":100,"quiet_from":99}}""")
